@@ -81,6 +81,23 @@ jobs:
           npm --prefix web run typecheck
           npm --prefix web run build
 
+      - name: Write the release notes from the commits
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          # The releases are made straight from a push, without a pull request,
+          # so GitHub's own release notes have nothing to say about them and
+          # fall back to a link. These say what changed, in Chinese, from the
+          # commits this release holds.
+          ./scripts/release-notes.py \
+            --version "$VERSION" \
+            --sha "$GITHUB_SHA" \
+            --repo "$REPO" \
+            --out release-notes.md
+          echo "--- release notes ---"
+          cat release-notes.md
+
       - name: Run Go Web & fnOS verification tests
         run: |
           go test -run "TestWeb|TestFnos|TestDockerBuildContext" -v .
@@ -119,7 +136,7 @@ jobs:
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: Bowel fnOS ${{ steps.meta.outputs.tag }}
-          generate_release_notes: true
+          body_path: release-notes.md
           prerelease: ${{ inputs.prerelease == true }}
           make_latest: ${{ inputs.prerelease != true }}
           files: |
