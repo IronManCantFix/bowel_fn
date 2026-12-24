@@ -45,6 +45,10 @@ KINDS = [
 KIND_ORDER = [kind for kind, _ in KINDS]
 KIND_NAMES = dict(KINDS)
 
+# The kinds a reader of the release cares about; the rest are gathered under
+# one name, so that what matters is not buried among them.
+MAJOR = ["feat", "fix", "perf", "revert", "refactor"]
+
 # A commit says what it is: feat(web-ui): the sentence. Or just: the sentence.
 COMMIT = re.compile(
     r"^(?P<kind>[a-z]+)(?:\((?P<scope>[^)]*)\))?(?P<breaking>!)?:\s*(?P<subject>.+)$"
@@ -131,18 +135,32 @@ def is_chinese(text: str) -> bool:
 
 def notes_of(commit: dict) -> list[str]:
     """The lines under a commit, as they are written out."""
-    lines = []
+    lines: list[str] = []
+    paragraph: list[str] = []
+
+    def flush() -> None:
+        """A paragraph of a note, put back together as it was written."""
+        if not paragraph:
+            return
+        text = " ".join(part.strip() for part in paragraph).strip()
+        if text:
+            lines.append(text)
+        paragraph.clear()
+
     for raw in commit["body"].splitlines():
         line = raw.strip()
         if not line:
+            flush()
             continue
         # The model that wrote the commit is of no interest to a reader.
         if line.lower().startswith("made with"):
             continue
         if line.startswith(("- ", "* ")):
+            flush()
             lines.append(line[2:].strip())
         else:
-            lines.append(line)
+            paragraph.append(line)
+    flush()
     return lines
 
 
@@ -155,11 +173,19 @@ def group(commits: list[dict]) -> list[tuple[str, list[dict]]]:
         buckets.setdefault(kind, []).append(parsed)
 
     groups = []
-    for kind in KIND_ORDER:
+    for kind in MAJOR:
         if buckets.get(kind):
             groups.append((KIND_NAMES[kind], buckets.pop(kind)))
+    # The rest are gathered under one name.
+    rest: list[dict] = []
+    for kind in KIND_ORDER:
+        if kind in MAJOR:
+            continue
+        rest.extend(buckets.pop(kind, []))
     if buckets.get(""):
-        groups.append(("其他", buckets.pop("")))
+        rest.extend(buckets.pop(""))
+    if rest:
+        groups.append(("其他", rest))
     return groups
 
 
