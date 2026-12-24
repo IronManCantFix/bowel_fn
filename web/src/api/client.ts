@@ -9,6 +9,7 @@ import type {
   Snapshot,
   Tick,
   UserRule,
+  WebUpdateCheck,
 } from '../types/bowel'
 
 export interface LocationLike {
@@ -169,6 +170,8 @@ export const api = {
   flushDNS: () => request<{ ok: boolean }>('POST', 'api/dns/flush', {}),
   updateGeo: () => request<{ ok: boolean }>('POST', 'api/geo/update', {}),
   getMCP: () => request<MCPInfo>('GET', 'api/mcp'),
+  checkUpdate: () => request<WebUpdateCheck>('GET', 'api/update/check'),
+  applyUpdate: () => request<{ ok: boolean; version: string; tag: string; restarting: boolean }>('POST', 'api/update/apply', {}),
   undoImport: () => request<Snapshot>('POST', 'api/backup/undo', {}),
 
   exportBackup: async (password: string): Promise<Blob> => {

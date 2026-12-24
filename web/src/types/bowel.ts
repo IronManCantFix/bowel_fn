@@ -455,4 +455,18 @@ export interface MCPInfo {
   policy: string
 }
 
+export interface WebUpdateCheck {
+  current: string
+  latest: string
+  tag: string
+  hasUpdate: boolean
+  notes?: string
+  publishedAt?: string
+  releaseUrl?: string
+  fpkUrl?: string
+  canSelfUpdate: boolean
+  assetName?: string
+  repo: string
+}
+
 export type PageTab = 'home' | 'routes' | 'activity' | 'providers' | 'settings'

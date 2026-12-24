@@ -8,6 +8,8 @@ describe('settingsHelpers', () => {
     expect(matchesSettingsQuery(SETTINGS_SECTIONS.proxy, 'extraPorts')).toBe(true)
     expect(matchesSettingsQuery(SETTINGS_SECTIONS.mcp, 'token')).toBe(true)
     expect(matchesSettingsQuery(SETTINGS_SECTIONS.backup, '备份')).toBe(true)
+    expect(matchesSettingsQuery(SETTINGS_SECTIONS.update, '更新')).toBe(true)
+    expect(matchesSettingsQuery(SETTINGS_SECTIONS.update, 'release')).toBe(true)
     expect(matchesSettingsQuery(SETTINGS_SECTIONS.appearance, '53')).toBe(false)
   })
 })

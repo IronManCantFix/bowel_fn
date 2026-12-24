@@ -198,6 +198,7 @@ func (s *webServer) registerAPI(mux *http.ServeMux) {
 	s.registerActivityAPI(mux)
 	s.registerProvidersAPI(mux)
 	s.registerSettingsAPI(mux)
+	s.registerUpdateAPI(mux)
 	for _, fn := range s.apiHooks {
 		fn(mux)
 	}

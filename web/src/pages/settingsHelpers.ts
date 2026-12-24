@@ -35,6 +35,11 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSectionMeta> = {
     title: '配置备份与恢复',
     keywords: ['备份', '导出', '导入', '恢复', 'backup', 'export', 'import', 'undo', '撤销'],
   },
+  update: {
+    id: 'update',
+    title: '版本与自动更新',
+    keywords: ['更新', '升级', '版本', 'update', 'release', 'github', 'fpk'],
+  },
 }
 
 export function matchesSettingsQuery(section: SettingsSectionMeta, query: string): boolean {

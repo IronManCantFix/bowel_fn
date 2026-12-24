@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import { useBowel } from '../state/store'
-import type { ExtraPort, MCPInfo } from '../types/bowel'
+import type { ExtraPort, MCPInfo, WebUpdateCheck } from '../types/bowel'
 import { matchesSettingsQuery, SETTINGS_SECTIONS } from './settingsHelpers'
 
 export const SettingsPage: React.FC = () => {
@@ -30,6 +30,10 @@ export const SettingsPage: React.FC = () => {
   const [importPass, setImportPass] = useState('')
   const [importMode, setImportMode] = useState<'replace' | 'merge'>('replace')
   const [importFile, setImportFile] = useState<File | null>(null)
+
+  const [updateInfo, setUpdateInfo] = useState<WebUpdateCheck | null>(null)
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [updating, setUpdating] = useState(false)
 
   const lanIPsKey = (st?.lanAllowedIps ?? []).join('\n')
   const bypassKey = (st?.bypass ?? []).join('\n')
@@ -103,6 +107,35 @@ export const SettingsPage: React.FC = () => {
       setImportFile(null)
       setImportPass('')
       await refresh()
+    }
+  }
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true)
+    try {
+      const info = await api.checkUpdate()
+      setUpdateInfo(info)
+      notify(info.hasUpdate ? `发现新版本 ${info.tag}` : `已是最新版本 (${info.current})`)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '检查更新失败', true)
+    } finally {
+      setCheckingUpdate(false)
+    }
+  }
+
+  const handleApplyUpdate = async () => {
+    if (!updateInfo) return
+    if (!window.confirm(`确定热更新到 ${updateInfo.tag} 吗？更新期间代理将短暂重启数秒。`)) return
+    setUpdating(true)
+    try {
+      const res = await api.applyUpdate()
+      notify(`已更新至 ${res.tag}，正在重启服务并自动刷新页面…`)
+      window.setTimeout(() => {
+        window.location.reload()
+      }, 3500)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '自动更新失败', true)
+      setUpdating(false)
     }
   }
 
@@ -536,6 +569,91 @@ export const SettingsPage: React.FC = () => {
               导入备份
             </button>
           </form>
+        </section>
+      )}
+
+      {/* 7. Version & Auto-Update (GitHub Releases) */}
+      {show('update') && (
+        <section className="card" style={{ display: 'grid', gap: 12 }}>
+          <div className="kicker">版本与自动更新（GitHub Releases）</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ fontSize: 13 }}>
+              当前版本：<strong className="mono">v{snapshot?.version || 'dev'}</strong>
+              <span className="muted" style={{ marginLeft: 10 }}>
+                源仓库：
+                <a
+                  href="https://github.com/IronManCantFix/bowel_fn/releases"
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: 'inherit', textDecoration: 'underline' }}
+                >
+                  IronManCantFix/bowel_fn
+                </a>
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn"
+              disabled={checkingUpdate || updating}
+              onClick={() => void handleCheckUpdate()}
+            >
+              {checkingUpdate ? '正在检查…' : '检查更新'}
+            </button>
+          </div>
+
+          {updateInfo && (
+            <div className="card" style={{ padding: '12px 14px', background: 'var(--paper2)', display: 'grid', gap: 10 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span className={updateInfo.hasUpdate ? 'badge warn' : 'badge good'}>
+                    {updateInfo.hasUpdate ? `有新版本 ${updateInfo.tag}` : '已是最新'}
+                  </span>
+                  {updateInfo.publishedAt && (
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      发布于 {new Date(updateInfo.publishedAt).toLocaleString('zh-CN')}
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {updateInfo.hasUpdate && updateInfo.canSelfUpdate && (
+                    <button
+                      type="button"
+                      className="btn sm primary"
+                      disabled={updating}
+                      onClick={() => void handleApplyUpdate()}
+                    >
+                      {updating ? '正在更新并重启…' : '一键热更新并重启'}
+                    </button>
+                  )}
+                  {updateInfo.fpkUrl && (
+                    <a className="btn sm" href={updateInfo.fpkUrl} target="_blank" rel="noreferrer">
+                      下载完整 .fpk
+                    </a>
+                  )}
+                  {updateInfo.releaseUrl && (
+                    <a className="btn sm" href={updateInfo.releaseUrl} target="_blank" rel="noreferrer">
+                      查看 Release
+                    </a>
+                  )}
+                </div>
+              </div>
+              {updateInfo.notes && (
+                <pre
+                  className="mono"
+                  style={{
+                    margin: 0,
+                    fontSize: 12,
+                    whiteSpace: 'pre-wrap',
+                    maxHeight: 180,
+                    overflowY: 'auto',
+                    color: 'var(--ink2)',
+                  }}
+                >
+                  {updateInfo.notes}
+                </pre>
+              )}
+            </div>
+          )}
         </section>
       )}
     </div>
