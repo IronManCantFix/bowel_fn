@@ -227,6 +227,7 @@ type App struct {
 	askedAt atomic.Int64
 	dev     devState
 	tools   toolsState
+	web     *webServer
 }
 
 type switchNote struct {
@@ -743,7 +744,7 @@ func (a *App) uiRef() *UI {
 // counters; what goes is the rates' detail and connections too short to
 // be seen.
 func (a *App) pollEvery() time.Duration {
-	if a.shown() {
+	if a.shown() || a.webHasClients() {
 		return time.Second
 	}
 	if time.Now().Unix()-a.watchedAt.Load() < 5 {
@@ -3232,6 +3233,9 @@ func (a *App) onTick() {
 	if u := a.uiRef(); u != nil {
 		u.setTick(t)
 	}
+	if ws := a.webRef(); ws != nil {
+		ws.BroadcastTick(t)
+	}
 	a.trayTick()
 }
 
@@ -3392,7 +3396,8 @@ func (a *App) emit() {
 	time.AfterFunc(100*time.Millisecond, func() {
 		a.mu.Lock()
 		a.emitQueued = false
-		shown := a.ui != nil || a.tray != nil
+		ws := a.web
+		shown := a.ui != nil || a.tray != nil || (ws != nil && ws.HasClients())
 		a.mu.Unlock()
 		if !shown {
 			// `bowel daemon`: what asks for a snapshot there makes its own.
@@ -3416,6 +3421,9 @@ func (a *App) emit() {
 		if !same {
 			if u := a.uiRef(); u != nil {
 				u.setSnapshot(s)
+			}
+			if ws := a.webRef(); ws != nil {
+				ws.BroadcastSnapshot(s)
 			}
 			a.refreshTray(s)
 		}

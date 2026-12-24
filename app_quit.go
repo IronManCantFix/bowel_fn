@@ -145,6 +145,7 @@ func (a *App) shutdown() {
 		a.stopDevWatch()
 		stopMCP()
 		stopCLI()
+		a.stopWeb()
 		stopNearby()
 		// A restart for an update leaves the core, the system proxy, the
 		// system's DNS servers and the gateway as they are, for the new

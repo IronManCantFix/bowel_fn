@@ -128,6 +128,7 @@ func (a *App) startHeadless() {
 	go a.devLoop()
 	a.startMCP()
 	a.startCLI()
+	a.startWeb()
 }
 
 // cliVersion is this executable's version, for `bowel version`.
