@@ -18,7 +18,7 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSectionMeta> = {
   core: {
     id: 'core',
     title: '内核与维护',
-    keywords: ['内核', 'logLevel', '日志', 'testUrl', '测速', 'geo', 'geoip', 'geosite', 'dns', '缓存', 'ipv6'],
+    keywords: ['内核', 'logLevel', '日志', 'testUrl', '测速', 'geo', 'geoip', 'geosite', 'dns', '缓存', 'ipv6', '进程', 'findProcess'],
   },
   appearance: {
     id: 'appearance',
@@ -38,7 +38,7 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSectionMeta> = {
   update: {
     id: 'update',
     title: '版本与自动更新',
-    keywords: ['更新', '升级', '版本', 'update', 'release', 'github', 'fpk'],
+    keywords: ['更新', '升级', '版本', 'update', 'release', 'github', 'fpk', '镜像', 'mirror', '加速'],
   },
 }
 

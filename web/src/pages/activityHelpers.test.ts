@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Conn, LogLine } from '../types/bowel'
-import { filterConnections, foldConsecutiveLogs } from './activityHelpers'
+import { filterConnections, foldConsecutiveLogs, formatConnOrigin } from './activityHelpers'
 
 const sampleLogs: LogLine[] = [
   { seq: 1, time: '2026-12-24T01:00:00Z', level: 'info', text: 'dial tcp example.com' },
@@ -64,9 +64,37 @@ describe('activityHelpers', () => {
     expect(folded[2].count).toBe(1)
   })
 
-  it('filters connections by status, route, and query substring', () => {
+  it('filters connections by status, route, process, and query substring', () => {
     expect(filterConnections(sampleConns, { status: 'failed' }).map((c) => c.id)).toEqual(['c1'])
     expect(filterConnections(sampleConns, { route: 'ai', query: '192.168.1.50' }).map((c) => c.id)).toEqual(['c1'])
+    expect(filterConnections(sampleConns, { query: '/usr/bin/curl' }).map((c) => c.id)).toEqual(['c1'])
     expect(filterConnections(sampleConns, { query: 'YOUTUBE' }).map((c) => c.id)).toEqual(['c2'])
+  })
+
+  it('formats connection origin prioritizing process/app name with source secondary', () => {
+    expect(formatConnOrigin(sampleConns[0])).toEqual({
+      primary: 'curl',
+      secondary: '192.168.1.50',
+      processPath: '/usr/bin/curl',
+    })
+    expect(
+      formatConnOrigin({ ...sampleConns[0], app: '', process: '/usr/bin/qbittorrent-nox', source: '' }),
+    ).toEqual({
+      primary: 'qbittorrent-nox',
+      secondary: '',
+      processPath: '/usr/bin/qbittorrent-nox',
+    })
+    expect(
+      formatConnOrigin({ ...sampleConns[0], app: '', process: '', source: '192.168.1.88' }),
+    ).toEqual({
+      primary: '192.168.1.88',
+      secondary: '',
+      processPath: '',
+    })
+    expect(formatConnOrigin({ ...sampleConns[0], app: '', process: '', source: '' })).toEqual({
+      primary: '本机',
+      secondary: '',
+      processPath: '',
+    })
   })
 })

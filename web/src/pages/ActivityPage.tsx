@@ -3,7 +3,7 @@ import { api } from '../api/client'
 import { formatBytes, formatRate, routeCssColor } from '../state/format'
 import { useBowel } from '../state/store'
 import type { Conn, LogLine } from '../types/bowel'
-import { filterConnections, foldConsecutiveLogs } from './activityHelpers'
+import { filterConnections, foldConsecutiveLogs, formatConnOrigin } from './activityHelpers'
 
 export const ActivityPage: React.FC = () => {
   const { snapshot, runAction, busy } = useBowel()
@@ -147,11 +147,43 @@ export const ActivityPage: React.FC = () => {
       {/* Connections Tab */}
       {subTab === 'conns' && (
         <section className="card">
+          {snapshot?.settings?.findProcess === 'off' && (
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 8,
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '8px 12px',
+                marginBottom: 12,
+                borderRadius: 'var(--r-sm)',
+                background: 'var(--paper2)',
+                border: '1px solid var(--hair2)',
+                fontSize: 12,
+              }}
+            >
+              <span className="muted">
+                当前未开启本机进程识别（<code>findProcess: off</code>）。开启后可显示 NAS 本机服务/容器进程名；局域网其他设备受限于网络协议仅显示来源 IP。
+              </span>
+              <button
+                type="button"
+                className="btn sm"
+                disabled={busy}
+                onClick={() =>
+                  void runAction(() => api.updateSettings({ findProcess: 'strict' }), '已开启本机进程识别（strict）')
+                }
+              >
+                开启本机进程识别
+              </button>
+            </div>
+          )}
+
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
             <input
               className="input"
               style={{ flex: '1 1 220px' }}
-              placeholder="搜索域名、IP、来源设备、节点或规则…"
+              placeholder="搜索域名、IP、进程名、来源设备、节点或规则…"
               value={connQuery}
               onChange={(e) => setConnQuery(e.target.value)}
             />
@@ -183,7 +215,7 @@ export const ActivityPage: React.FC = () => {
                   <tr>
                     <th>目标</th>
                     <th>路由 / 节点</th>
-                    <th>来源</th>
+                    <th>进程 / 来源</th>
                     <th>状态</th>
                     <th style={{ textAlign: 'right' }}>流量 / 速率</th>
                     <th style={{ width: 64 }}>操作</th>
@@ -192,6 +224,7 @@ export const ActivityPage: React.FC = () => {
                 <tbody>
                   {filteredConns.slice(0, 150).map((c) => {
                     const isOpen = expandedId === c.id
+                    const origin = formatConnOrigin(c)
                     return (
                       <React.Fragment key={c.id}>
                         <tr
@@ -216,8 +249,13 @@ export const ActivityPage: React.FC = () => {
                               {c.node || 'DIRECT'}
                             </div>
                           </td>
-                          <td className="mono" style={{ fontSize: 12 }}>
-                            {c.source || c.app || '本机'}
+                          <td className="mono" style={{ fontSize: 12 }} title={origin.processPath || origin.primary}>
+                            <div style={{ fontWeight: origin.processPath ? 600 : 400 }}>{origin.primary}</div>
+                            {origin.secondary && (
+                              <div className="muted" style={{ fontSize: 11 }}>
+                                {origin.secondary}
+                              </div>
+                            )}
                           </td>
                           <td>
                             <span
@@ -254,7 +292,7 @@ export const ActivityPage: React.FC = () => {
                           <tr>
                             <td colSpan={6} style={{ background: 'var(--paper2)', padding: '12px 14px' }}>
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', fontSize: 12 }}>
-                                <span className="badge mono">{c.source || c.app || '本机'}</span>
+                                <span className="badge mono">{origin.primary}</span>
                                 <span className="muted">→</span>
                                 <span className="badge mono">{c.rule}{c.payload ? `: ${c.payload}` : ''}</span>
                                 <span className="muted">→</span>
@@ -264,6 +302,13 @@ export const ActivityPage: React.FC = () => {
                                 <span className="muted">→</span>
                                 <span className="badge mono">{c.host || c.ip}:{c.port}</span>
                               </div>
+                              {(origin.processPath || origin.secondary) && (
+                                <div className="muted mono" style={{ fontSize: 11.5, marginTop: 6 }}>
+                                  {origin.processPath && <>进程路径：{origin.processPath}</>}
+                                  {origin.processPath && origin.secondary && ' · '}
+                                  {origin.secondary && <>来源地址：{origin.secondary}</>}
+                                </div>
+                              )}
                               {(c.error || c.why) && (
                                 <div style={{ color: 'var(--signal)', fontSize: 12, marginTop: 8, fontWeight: 600 }}>
                                   异常原因：{c.error || c.why}

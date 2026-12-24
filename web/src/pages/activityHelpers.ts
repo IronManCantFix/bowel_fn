@@ -13,6 +13,41 @@ export interface FoldedLog {
   count: number
 }
 
+export interface ConnOrigin {
+  primary: string
+  secondary: string
+  processPath: string
+}
+
+export function formatConnOrigin(c: Conn): ConnOrigin {
+  const procPath = (c.process || '').trim()
+  const procBase = procPath ? procPath.split(/[\\/]/).filter(Boolean).pop() || procPath : ''
+  const appName = (c.app || '').trim()
+  const src = (c.source || '').trim()
+
+  const procLabel = appName || procBase
+  if (procLabel) {
+    const secondary = src && src !== procLabel ? src : ''
+    return {
+      primary: procLabel,
+      secondary,
+      processPath: procPath,
+    }
+  }
+  if (src) {
+    return {
+      primary: src,
+      secondary: '',
+      processPath: '',
+    }
+  }
+  return {
+    primary: '本机',
+    secondary: '',
+    processPath: '',
+  }
+}
+
 export function filterConnections(conns: Conn[], filter: ConnFilter): Conn[] {
   const q = (filter.query || '').trim().toLowerCase()
   const status = filter.status || ''
@@ -22,7 +57,7 @@ export function filterConnections(conns: Conn[], filter: ConnFilter): Conn[] {
     if (status && c.status !== status) return false
     if (route && c.route !== route) return false
     if (q) {
-      const hay = `${c.host} ${c.ip} ${c.app} ${c.node} ${c.source || ''} ${c.rule} ${c.payload} ${c.error || ''}`.toLowerCase()
+      const hay = `${c.host} ${c.ip} ${c.app} ${c.process || ''} ${c.node} ${c.source || ''} ${c.rule} ${c.payload} ${c.error || ''}`.toLowerCase()
       if (!hay.includes(q)) return false
     }
     return true

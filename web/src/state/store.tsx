@@ -1,7 +1,36 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, api, getStoredToken, resolveWsUrl, setStoredToken } from '../api/client'
-import type { Diagnostics, PageTab, Snapshot, Tick } from '../types/bowel'
+import type { Diagnostics, PageTab, Snapshot, Tick, WebUpdateCheck } from '../types/bowel'
 import { appendTrafficPoint, type TrafficPoint } from './format'
+
+const UPDATE_CACHE_KEY = 'bowel_update_check_cache_v1'
+const UPDATE_CACHE_TTL_MS = 6 * 60 * 60 * 1000 // 6 hours
+
+function readCachedUpdate(currentVersion?: string): WebUpdateCheck | null {
+  try {
+    const raw = localStorage.getItem(UPDATE_CACHE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { ts?: number; info?: WebUpdateCheck }
+    if (!parsed.ts || !parsed.info) return null
+    if (Date.now() - parsed.ts > UPDATE_CACHE_TTL_MS) return null
+    if (currentVersion && parsed.info.current && parsed.info.current !== currentVersion) return null
+    return parsed.info
+  } catch {
+    return null
+  }
+}
+
+function writeCachedUpdate(info: WebUpdateCheck | null): void {
+  try {
+    if (!info) {
+      localStorage.removeItem(UPDATE_CACHE_KEY)
+      return
+    }
+    localStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify({ ts: Date.now(), info }))
+  } catch {
+    // ignore storage failures
+  }
+}
 
 export interface ToastState {
   message: string
@@ -12,6 +41,8 @@ interface BowelContextValue {
   snapshot: Snapshot | null
   tick: Tick | null
   diagnostics: Diagnostics | null
+  updateInfo: WebUpdateCheck | null
+  setUpdateInfo: (info: WebUpdateCheck | null) => void
   history: TrafficPoint[]
   connected: boolean
   authStatus: 401 | 403 | null
@@ -43,7 +74,14 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [tick, setTick] = useState<Tick | null>(null)
   const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null)
+  const [updateInfo, setUpdateInfoState] = useState<WebUpdateCheck | null>(() => readCachedUpdate())
   const [history, setHistory] = useState<TrafficPoint[]>([])
+  const updateCheckedRef = useRef(false)
+
+  const setUpdateInfo = useCallback((info: WebUpdateCheck | null) => {
+    setUpdateInfoState(info)
+    writeCachedUpdate(info)
+  }, [])
   const [connected, setConnected] = useState(false)
   const [authStatus, setAuthStatus] = useState<401 | 403 | null>(null)
   const [authNonce, setAuthNonce] = useState(0)
@@ -148,6 +186,28 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [refresh, authNonce])
 
+  // Silent throttled update check once connected so the Titlebar can show an update badge.
+  useEffect(() => {
+    const ver = snapshot?.version
+    if (!ver || updateCheckedRef.current) return
+    updateCheckedRef.current = true
+    const cached = readCachedUpdate(ver)
+    if (cached) {
+      setUpdateInfoState(cached)
+      return
+    }
+    let alive = true
+    api
+      .checkUpdate()
+      .then((info) => {
+        if (alive) setUpdateInfo(info)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [snapshot?.version, setUpdateInfo])
+
   const submitToken = useCallback(
     async (token: string) => {
       const prev = getStoredToken()
@@ -201,6 +261,8 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     snapshot,
     tick,
     diagnostics,
+    updateInfo,
+    setUpdateInfo,
     history,
     connected,
     authStatus,

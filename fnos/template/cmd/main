@@ -70,9 +70,25 @@ start_app() {
     NEW_PID=$!
     echo "$NEW_PID" > "$PID_FILE"
 
-    # Wait briefly to ensure daemon stays alive.
+    # Wait briefly to ensure daemon stays alive; if a hot-updated binary crashes
+    # on startup, automatically roll back to bowel.bak and retry once.
     sleep 1
     if ! kill -0 "$NEW_PID" 2>/dev/null; then
+        BAK_BIN="${APP_DEST}/bin/bowel.bak"
+        if [ -x "$BAK_BIN" ]; then
+            echo "$(date '+%Y-%m-%d %H:%M:%S') cmd/main: updated bowel failed to start, rolling back to bowel.bak" >> "$LOG_FILE"
+            mv -f "$BIN" "${BIN}.failed" 2>/dev/null || true
+            mv -f "$BAK_BIN" "$BIN"
+            chmod +x "$BIN" 2>/dev/null || true
+            rm -f "$SOCK_FILE"
+            nohup "$BIN" daemon >> "$LOG_FILE" 2>&1 &
+            NEW_PID=$!
+            echo "$NEW_PID" > "$PID_FILE"
+            sleep 1
+            if kill -0 "$NEW_PID" 2>/dev/null; then
+                exit 0
+            fi
+        fi
         rm -f "$PID_FILE"
         exit 1
     fi

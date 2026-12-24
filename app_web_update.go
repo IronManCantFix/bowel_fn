@@ -25,6 +25,7 @@ import (
 const (
 	defaultUpdateRepo   = "IronManCantFix/bowel_fn"
 	updateRepoEnv       = "BOWEL_UPDATE_REPO"
+	updateMirrorEnv     = "BOWEL_UPDATE_MIRROR"
 	maxChecksumsBytes   = 64 << 10  // 64 KiB
 	maxReleaseAssetSize = 128 << 20 // 128 MiB
 	maxExtractedBinSize = 128 << 20 // 128 MiB
@@ -87,6 +88,18 @@ func updateRepo() string {
 		return strings.Trim(r, "/")
 	}
 	return defaultUpdateRepo
+}
+
+func applyMirrorPrefix(mirror, rawURL string) (string, error) {
+	m := strings.TrimSpace(mirror)
+	if m == "" {
+		return rawURL, nil
+	}
+	u, err := url.Parse(m)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return "", fmt.Errorf("无效的加速镜像地址: %q（需为 http:// 或 https://）", m)
+	}
+	return strings.TrimRight(m, "/") + "/" + rawURL, nil
 }
 
 func expectedUpdateAssets() (binAsset, fpkSuffix string) {
@@ -306,6 +319,18 @@ func (s *webServer) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 	}
 	defer fnosUpdateRunning.Store(false)
 
+	var body struct {
+		Mirror string `json:"mirror"`
+	}
+	if err := decodeJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	mirror := strings.TrimSpace(body.Mirror)
+	if mirror == "" {
+		mirror = strings.TrimSpace(os.Getenv(updateMirrorEnv))
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
 	defer cancel()
 
@@ -328,7 +353,18 @@ func (s *webServer) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sumsBytes, err := s.app.fetchUpdateBytes(ctx, sumsURL, maxChecksumsBytes, 20*time.Second)
+	sumsFetchURL, err := applyMirrorPrefix(mirror, sumsURL)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	binFetchURL, err := applyMirrorPrefix(mirror, binURL)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+
+	sumsBytes, err := s.app.fetchUpdateBytes(ctx, sumsFetchURL, maxChecksumsBytes, 20*time.Second)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, fmt.Errorf("下载校验文件失败: %w", err))
 		return
@@ -339,7 +375,7 @@ func (s *webServer) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tgzBytes, err := s.app.fetchUpdateBytes(ctx, binURL, maxReleaseAssetSize, 90*time.Second)
+	tgzBytes, err := s.app.fetchUpdateBytes(ctx, binFetchURL, maxReleaseAssetSize, 90*time.Second)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, fmt.Errorf("下载更新包失败: %w", err))
 		return

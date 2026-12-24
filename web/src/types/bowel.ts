@@ -309,6 +309,7 @@ export interface Settings {
   extraPorts?: ExtraPort[]
   bypass?: string[]
   logLevel: string
+  findProcess?: 'always' | 'strict' | 'off' | string
   testUrl: string
   downloadUrl?: string
   tunStack?: string

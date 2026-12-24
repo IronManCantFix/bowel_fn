@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import { api } from '../api/client'
+import { copyText } from '../state/clipboard'
 import { delayTone, formatNoteText, formatRate, isNoteBad, routeCssColor } from '../state/format'
 import { useBowel } from '../state/store'
 import type { RouteView } from '../types/bowel'
@@ -40,12 +41,9 @@ export const HomePage: React.FC = () => {
   const notes = tick?.notes ?? []
 
   const copyProxy = async () => {
-    try {
-      await navigator.clipboard.writeText(`http://${lanProxyText}`)
-      notify(`已复制代理地址 http://${lanProxyText}`)
-    } catch {
-      notify(`代理地址：http://${lanProxyText}`)
-    }
+    const addr = `http://${lanProxyText}`
+    const ok = await copyText(addr)
+    notify(ok ? `已复制代理地址 ${addr}` : `请手动复制代理地址：${addr}`, !ok)
   }
 
   return (

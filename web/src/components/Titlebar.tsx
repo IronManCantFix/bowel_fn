@@ -25,10 +25,11 @@ function stateLabel(state: State | undefined, short?: string): string {
 }
 
 export const Titlebar: React.FC<{ onOpenIssues: () => void }> = ({ onOpenIssues }) => {
-  const { snapshot, diagnostics, connected, tab, setTab, theme, toggleTheme } = useBowel()
+  const { snapshot, diagnostics, updateInfo, connected, tab, setTab, theme, toggleTheme } = useBowel()
   const state = snapshot?.state ?? 'off'
   const issueShort = snapshot?.issue?.short
   const hasProviderWarn = snapshot?.providers?.some((p) => p.warn || p.error)
+  const hasUpdate = Boolean(updateInfo?.hasUpdate)
 
   return (
     <>
@@ -49,6 +50,7 @@ export const Titlebar: React.FC<{ onOpenIssues: () => void }> = ({ onOpenIssues 
             >
               <span>{t.label}</span>
               {t.id === 'providers' && hasProviderWarn && <i className="dot" />}
+              {t.id === 'settings' && hasUpdate && <i className="dot" title={`发现新版本 ${updateInfo?.tag || ''}`} />}
             </button>
           ))}
         </nav>
@@ -79,6 +81,7 @@ export const Titlebar: React.FC<{ onOpenIssues: () => void }> = ({ onOpenIssues 
             onClick={() => setTab(t.id)}
           >
             {t.label}
+            {t.id === 'settings' && hasUpdate ? ' •' : ''}
           </button>
         ))}
       </nav>

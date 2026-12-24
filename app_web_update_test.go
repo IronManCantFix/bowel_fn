@@ -188,3 +188,26 @@ func TestWebUpdateCheckAndApply(t *testing.T) {
 		t.Fatalf("expected restart hook to be invoked after update")
 	}
 }
+
+func TestWebUpdateMirrorRewriteAndValidation(t *testing.T) {
+	// Valid mirror prefix rewrites GitHub download URLs cleanly.
+	got, err := applyMirrorPrefix("https://mirror.example.com/", "https://github.com/IronManCantFix/bowel_fn/releases/download/v1.0.0/SHA256SUMS.txt")
+	if err != nil {
+		t.Fatalf("applyMirrorPrefix valid: %v", err)
+	}
+	want := "https://mirror.example.com/https://github.com/IronManCantFix/bowel_fn/releases/download/v1.0.0/SHA256SUMS.txt"
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+
+	// Empty mirror leaves URL unchanged.
+	same, err := applyMirrorPrefix("", "https://github.com/a/b")
+	if err != nil || same != "https://github.com/a/b" {
+		t.Fatalf("empty mirror: got %q, err=%v", same, err)
+	}
+
+	// Non-http(s) mirror scheme must be rejected.
+	if _, err := applyMirrorPrefix("file:///etc/passwd", "https://github.com/a/b"); err == nil {
+		t.Fatalf("expected error for non-http mirror scheme")
+	}
+}

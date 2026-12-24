@@ -171,7 +171,12 @@ export const api = {
   updateGeo: () => request<{ ok: boolean }>('POST', 'api/geo/update', {}),
   getMCP: () => request<MCPInfo>('GET', 'api/mcp'),
   checkUpdate: () => request<WebUpdateCheck>('GET', 'api/update/check'),
-  applyUpdate: () => request<{ ok: boolean; version: string; tag: string; restarting: boolean }>('POST', 'api/update/apply', {}),
+  applyUpdate: (mirror = '') =>
+    request<{ ok: boolean; version: string; tag: string; restarting: boolean }>(
+      'POST',
+      'api/update/apply',
+      mirror.trim() ? { mirror: mirror.trim() } : {},
+    ),
   undoImport: () => request<Snapshot>('POST', 'api/backup/undo', {}),
 
   exportBackup: async (password: string): Promise<Blob> => {

@@ -127,6 +127,9 @@ func TestFnosTemplateValid(t *testing.T) {
 	if !strings.Contains(string(cmdMainBytes), "rotate_log") {
 		t.Fatalf("cmd/main missing rotate_log helper for NAS log rotation")
 	}
+	if !strings.Contains(string(cmdMainBytes), "bowel.bak") {
+		t.Fatalf("cmd/main missing automatic rollback to bowel.bak when updated binary fails to start")
+	}
 
 	// 6. Icons exist and match official fnpack dimensions (64x64 and 256x256).
 	for _, ic := range []struct {

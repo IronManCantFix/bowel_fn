@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react'
 import { api } from '../api/client'
+import { copyText } from '../state/clipboard'
 import { useBowel } from '../state/store'
-import type { ExtraPort, MCPInfo, WebUpdateCheck } from '../types/bowel'
+import type { ExtraPort, MCPInfo } from '../types/bowel'
 import { matchesSettingsQuery, SETTINGS_SECTIONS } from './settingsHelpers'
 
+const MIRROR_STORAGE_KEY = 'bowel_update_mirror'
+
 export const SettingsPage: React.FC = () => {
-  const { snapshot, diagnostics, runAction, busy, notify, refresh } = useBowel()
+  const { snapshot, diagnostics, updateInfo, setUpdateInfo, runAction, busy, notify, refresh } = useBowel()
   const st = snapshot?.settings
   const routes = snapshot?.routes ?? []
   const gw = snapshot?.takeover?.gateway
@@ -16,6 +19,7 @@ export const SettingsPage: React.FC = () => {
   const [bypass, setBypass] = useState((st?.bypass ?? []).join('\n'))
   const [testUrl, setTestUrl] = useState(st?.testUrl ?? '')
   const [logLevel, setLogLevel] = useState(st?.logLevel ?? 'warning')
+  const [findProcess, setFindProcess] = useState(st?.findProcess ?? 'off')
   const [tunStack, setTunStack] = useState(st?.tunStack ?? 'system')
 
   const [epPort, setEpPort] = useState('')
@@ -31,7 +35,13 @@ export const SettingsPage: React.FC = () => {
   const [importMode, setImportMode] = useState<'replace' | 'merge'>('replace')
   const [importFile, setImportFile] = useState<File | null>(null)
 
-  const [updateInfo, setUpdateInfo] = useState<WebUpdateCheck | null>(null)
+  const [updateMirror, setUpdateMirror] = useState(() => {
+    try {
+      return localStorage.getItem(MIRROR_STORAGE_KEY) || ''
+    } catch {
+      return ''
+    }
+  })
   const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [updating, setUpdating] = useState(false)
 
@@ -45,8 +55,9 @@ export const SettingsPage: React.FC = () => {
     setBypass(bypassKey)
     setTestUrl(st.testUrl || '')
     setLogLevel(st.logLevel || 'warning')
+    setFindProcess(st.findProcess || 'off')
     setTunStack(st.tunStack || 'system')
-  }, [st?.mixedPort, lanIPsKey, bypassKey, st?.testUrl, st?.logLevel, st?.tunStack])
+  }, [st?.mixedPort, lanIPsKey, bypassKey, st?.testUrl, st?.logLevel, st?.findProcess, st?.tunStack])
 
   useEffect(() => {
     api.getMCP().then(setMcpInfo).catch(() => {})
@@ -128,7 +139,8 @@ export const SettingsPage: React.FC = () => {
     if (!window.confirm(`确定热更新到 ${updateInfo.tag} 吗？更新期间代理将短暂重启数秒。`)) return
     setUpdating(true)
     try {
-      const res = await api.applyUpdate()
+      const res = await api.applyUpdate(updateMirror)
+      setUpdateInfo(null)
       notify(`已更新至 ${res.tag}，正在重启服务并自动刷新页面…`)
       window.setTimeout(() => {
         window.location.reload()
@@ -374,16 +386,27 @@ export const SettingsPage: React.FC = () => {
               </select>
             </label>
             <label style={{ display: 'grid', gap: 6, fontSize: 12.5 }}>
+              <span>本机进程识别（findProcess）</span>
+              <select className="select" value={findProcess} onChange={(e) => setFindProcess(e.target.value)}>
+                <option value="off">关闭（省资源，不查进程）</option>
+                <option value="strict">严格匹配（推荐，仅识别 NAS 本机进程）</option>
+                <option value="always">始终查找（always）</option>
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 6, fontSize: 12.5 }}>
               <span>默认测速地址（TestURL）</span>
               <input className="input mono" value={testUrl} onChange={(e) => setTestUrl(e.target.value)} />
             </label>
+          </div>
+          <div className="muted" style={{ fontSize: 12 }}>
+            提示：开启本机进程识别后，「活动」页可显示 NAS 宿主机服务及容器进程名；局域网内其他设备转发来的流量受网络协议限制，仅显示来源 IP/设备名。
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <button
               type="button"
               className="btn primary"
               disabled={busy}
-              onClick={() => void runAction(() => api.updateSettings({ logLevel, testUrl }), '内核参数已保存')}
+              onClick={() => void runAction(() => api.updateSettings({ logLevel, findProcess, testUrl }), '内核参数已保存')}
             >
               保存内核设置
             </button>
@@ -493,10 +516,9 @@ export const SettingsPage: React.FC = () => {
                 type="button"
                 className="btn sm"
                 onClick={() => {
-                  navigator.clipboard
-                    ?.writeText(mcpInfo.token)
-                    .then(() => notify('MCP Token 已复制'))
-                    .catch(() => {})
+                  void copyText(mcpInfo.token).then((ok) =>
+                    notify(ok ? 'MCP Token 已复制' : '复制失败，请点击「显示」后手动复制', !ok),
+                  )
                 }}
               >
                 复制
@@ -600,6 +622,25 @@ export const SettingsPage: React.FC = () => {
               {checkingUpdate ? '正在检查…' : '检查更新'}
             </button>
           </div>
+
+          <label style={{ display: 'grid', gap: 6, fontSize: 12.5 }}>
+            <span>GitHub 下载加速镜像前缀（可选，未开代理直连较慢时填写，如 https://gh-proxy.com/）</span>
+            <input
+              className="input mono"
+              placeholder="留空则优先走代理、失败自动直连 GitHub"
+              value={updateMirror}
+              onChange={(e) => {
+                const v = e.target.value
+                setUpdateMirror(v)
+                try {
+                  if (v.trim()) localStorage.setItem(MIRROR_STORAGE_KEY, v.trim())
+                  else localStorage.removeItem(MIRROR_STORAGE_KEY)
+                } catch {
+                  // ignore
+                }
+              }}
+            />
+          </label>
 
           {updateInfo && (
             <div className="card" style={{ padding: '12px 14px', background: 'var(--paper2)', display: 'grid', gap: 10 }}>
