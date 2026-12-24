@@ -7,3 +7,5 @@ mygo_windows_*.syso
 /resources/geo/
 /resources/licenses/
 /moho
+/web/dist/*
+!/web/dist/.gitkeep

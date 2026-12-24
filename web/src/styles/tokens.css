@@ -1,0 +1,106 @@
+/* Bowel Paper Design Tokens (verbatim from docs/design/index.html) */
+:root {
+  --text-display: 34px;
+  --text-page: 24px;
+  --text-title: 22px;
+  --text-section: 18px;
+  --text-row: 14px;
+  --text-body: 12.5px;
+  --text-meta: 12px;
+  --text-label: 11px;
+
+  --lead-tight: 1.2;
+  --lead-text: 1.45;
+  --lead-code: 1.5;
+
+  --track-kicker: 1.5px;
+  --track-label: 0.6px;
+  --track-big: -0.6px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+
+  --radius-mark: 2px;
+  --radius-tag: 4px;
+  --radius-inner: 6px;
+  --radius-ctl: 7px;
+  --radius-box: 8px;
+  --radius-card: 10px;
+  --radius-panel: 12px;
+  --radius-large: 14px;
+  --radius-pill: 999px;
+
+  --ctl-s: 28px;
+  --ctl-m: 32px;
+  --ctl-l: 38px;
+  --ctl-chip: 26px;
+
+  --motion: 520ms;
+  --motion-short: 200ms;
+  --motion-color: 150ms;
+  --ease: cubic-bezier(0.32, 0.86, 0.22, 1);
+
+  --serif: "Songti SC", "STSongti-SC-Regular", "New York", ui-serif, Georgia, serif;
+  --sans: "Raise Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --mono: "SF Mono", Menlo, "IBM Plex Mono", ui-monospace, monospace;
+
+  --shadow-pop: 0 10px 30px rgb(0 0 0 / 0.16);
+  --shadow-dialog: 0 12px 40px rgb(0 0 0 / 0.25);
+}
+
+[data-theme="light"] {
+  --paper: #f6f4ef;
+  --paper2: #efece5;
+  --card: #fbfaf7;
+  --sheet: #fdfcf9;
+  --ink: #151413;
+  --ink2: #3b3936;
+  --mute: #8b877e;
+  --faint: #c2bdb2;
+  --hair: #1514131c;
+  --hair2: #1514130f;
+  --hover: #15141309;
+  --signal: #e2462b;
+  --good: #2c9a5a;
+  --warn: #cf8a12;
+  --route-default: #2f5bea;
+  --route-ai: #7a4de0;
+  --route-media: #e0457b;
+  --route-dev: #0e9db1;
+  --route-direct: #9a968c;
+  --accent: #7a9e00;
+  --accent-line: #7a9e00;
+  --on-accent: #0e1900;
+  --raised: var(--card);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --paper: #171615;
+  --paper2: #1c1b1a;
+  --card: #201f1d;
+  --sheet: #242321;
+  --ink: #f3f1ec;
+  --ink2: #cfccc5;
+  --mute: #8e8a82;
+  --faint: #4d4a45;
+  --hair: #f4f3ee1c;
+  --hair2: #f4f3ee0f;
+  --hover: #f4f3ee0a;
+  --signal: #ff5a3c;
+  --good: #3fc07a;
+  --warn: #f0a630;
+  --route-default: #5b80ff;
+  --route-ai: #9a74ff;
+  --route-media: #ff5f93;
+  --route-dev: #22c3d6;
+  --route-direct: #77736b;
+  --accent: #ddfb4c;
+  --accent-line: #ddfb4c;
+  --on-accent: #434d14;
+  --raised: #363533;
+  color-scheme: dark;
+}
