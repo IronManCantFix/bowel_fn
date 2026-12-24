@@ -1,0 +1,13 @@
+appname = bowel
+version = __VERSION__
+display_name = Bowel
+desc = 原生 mihomo 代理客户端与旁路由网关，内置纸墨风格 Web 控制台，无需 Docker。
+arch = __PLATFORM__
+platform = __PLATFORM__
+source = thirdparty
+maintainer = Bowel Community
+maintainer_url = https://github.com/21stware/bowel
+distributor = Bowel Community
+desktop_uidir = ui
+desktop_appname = bowel
+service_port = 7898
