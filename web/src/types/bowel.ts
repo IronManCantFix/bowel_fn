@@ -453,7 +453,13 @@ export interface Diagnostics {
 export interface MCPInfo {
   http: Diagnostics['mcp']
   token: string
+  tokenFromEnv?: boolean
   policy: string
+  config?: {
+    enabled: boolean
+    listen: string
+    envManaged: boolean
+  }
 }
 
 export interface WebUpdateCheck {

@@ -170,6 +170,9 @@ export const api = {
   flushDNS: () => request<{ ok: boolean }>('POST', 'api/dns/flush', {}),
   updateGeo: () => request<{ ok: boolean }>('POST', 'api/geo/update', {}),
   getMCP: () => request<MCPInfo>('GET', 'api/mcp'),
+  setMCPHTTP: (enabled: boolean, listen?: string) =>
+    request<MCPInfo>('POST', 'api/mcp/http', listen !== undefined ? { enabled, listen } : { enabled }),
+  resetMCPToken: () => request<MCPInfo>('POST', 'api/mcp/token/reset', {}),
   checkUpdate: () => request<WebUpdateCheck>('GET', 'api/update/check'),
   applyUpdate: (mirror = '') =>
     request<{ ok: boolean; version: string; tag: string; restarting: boolean }>(

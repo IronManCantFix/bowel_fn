@@ -1669,8 +1669,11 @@ func (a *App) startMCP() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	mcpStop = cancel
+	mcpHTTPMu.Lock()
+	mcpHTTPParentCtx = ctx
+	mcpHTTPMu.Unlock()
 	go a.serveMCP(ctx)
-	go a.serveMCPHTTP(ctx)
+	go func() { _ = a.startMCPHTTP(ctx) }()
 }
 
 func stopMCP() {

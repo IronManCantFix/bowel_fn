@@ -28,7 +28,7 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSectionMeta> = {
   mcp: {
     id: 'mcp',
     title: 'MCP HTTP 服务',
-    keywords: ['mcp', 'agent', 'token', 'ai', 'http', '策略', 'policy'],
+    keywords: ['mcp', 'agent', 'token', 'ai', 'http', '策略', 'policy', '7900', 'claude', 'cursor', '远程'],
   },
   backup: {
     id: 'backup',
@@ -47,4 +47,53 @@ export function matchesSettingsQuery(section: SettingsSectionMeta, query: string
   if (!q) return true
   if (section.title.toLowerCase().includes(q)) return true
   return section.keywords.some((k) => k.toLowerCase().includes(q))
+}
+
+export interface McpConnectInfo {
+  url: string
+  claudeCmd: string
+  jsonConfig: string
+}
+
+export function buildMcpConnectInfo(
+  rawUrl: string,
+  token: string,
+  browserHostname = '',
+): McpConnectInfo {
+  let displayUrl = rawUrl.trim()
+  try {
+    const u = new URL(displayUrl)
+    const host = u.hostname
+    const isWildcard = host === '' || host === '0.0.0.0' || host === '::' || host === '[::]'
+    if (isWildcard) {
+      const target = browserHostname.trim() || 'localhost'
+      u.hostname = target.includes(':') && !target.startsWith('[') ? `[${target}]` : target
+      displayUrl = u.toString()
+    }
+  } catch {
+    // Keep rawUrl if parsing fails.
+  }
+
+  const claudeCmd = token
+    ? `claude mcp add --transport http bowel ${displayUrl} --header "Authorization: Bearer ${token}"`
+    : ''
+  const jsonConfig = token
+    ? JSON.stringify(
+        {
+          mcpServers: {
+            bowel: {
+              type: 'http',
+              url: displayUrl,
+              headers: {
+                Authorization: `Bearer ${token}`,
+              },
+            },
+          },
+        },
+        null,
+        2,
+      )
+    : ''
+
+  return { url: displayUrl, claudeCmd, jsonConfig }
 }

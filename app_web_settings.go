@@ -21,6 +21,8 @@ func (s *webServer) registerSettingsAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/dns/flush", s.handleDNSFlush)
 	mux.HandleFunc("POST /api/geo/update", s.handleGeoUpdate)
 	mux.HandleFunc("GET /api/mcp", s.handleMCPInfo)
+	mux.HandleFunc("POST /api/mcp/http", s.handleMCPHTTPUpdate)
+	mux.HandleFunc("POST /api/mcp/token/reset", s.handleMCPTokenReset)
 	mux.HandleFunc("POST /api/backup/export", s.handleBackupExport)
 	mux.HandleFunc("POST /api/backup/import", s.handleBackupImport)
 	mux.HandleFunc("POST /api/backup/undo", s.handleBackupUndo)
@@ -112,13 +114,96 @@ func (s *webServer) handleGeoUpdate(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func (s *webServer) mcpInfoPayload() map[string]any {
+	tok, from, _ := mcpHTTPToken(s.app.dataDir, os.Getenv, false)
+	envAddr := mcpHTTPAddr(os.Getenv)
+	cfg := readMCPHTTPConfig(s.app.dataDir)
+	listen := cfg.Listen
+	enabled := cfg.Enabled
+	envManaged := envAddr != ""
+	if envManaged {
+		listen = envAddr
+		enabled = true
+	}
+	return map[string]any{
+		"http":         mcpHTTPView(),
+		"token":        tok,
+		"tokenFromEnv": from == mcpTokenEnv,
+		"policy":       s.app.settings.Get().Policy(),
+		"config": map[string]any{
+			"enabled":    enabled,
+			"listen":     listen,
+			"envManaged": envManaged,
+		},
+	}
+}
+
 func (s *webServer) handleMCPInfo(w http.ResponseWriter, _ *http.Request) {
-	tok, _, _ := mcpHTTPToken(s.app.dataDir, os.Getenv, false)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"http":   mcpHTTPView(),
-		"token":  tok,
-		"policy": s.app.settings.Get().Policy(),
-	})
+	writeJSON(w, http.StatusOK, s.mcpInfoPayload())
+}
+
+func (s *webServer) handleMCPHTTPUpdate(w http.ResponseWriter, r *http.Request) {
+	if mcpHTTPAddr(os.Getenv) != "" {
+		writeErr(w, http.StatusBadRequest, errors.New("MCP HTTP 当前由环境变量 BOWEL_MCP_HTTP 控制，无法在界面修改"))
+		return
+	}
+	var body struct {
+		Enabled bool   `json:"enabled"`
+		Listen  string `json:"listen"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	prev := readMCPHTTPConfig(s.app.dataDir)
+	next := mcpHTTPConfig{
+		Enabled: body.Enabled,
+		Listen:  prev.Listen,
+	}
+	if strings.TrimSpace(body.Listen) != "" {
+		norm, err := normalizeMCPHTTPListen(body.Listen)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		next.Listen = norm
+	} else if strings.TrimSpace(next.Listen) == "" {
+		next.Listen = ":" + mcpHTTPPort
+	}
+
+	if err := writeMCPHTTPConfig(s.app.dataDir, next); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if next.Enabled {
+		if err := s.app.startMCPHTTP(nil); err != nil {
+			_ = writeMCPHTTPConfig(s.app.dataDir, prev)
+			if prev.Enabled {
+				_ = s.app.startMCPHTTP(nil)
+			} else {
+				s.app.stopMCPHTTP()
+			}
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+	} else {
+		s.app.stopMCPHTTP()
+	}
+	writeJSON(w, http.StatusOK, s.mcpInfoPayload())
+}
+
+func (s *webServer) handleMCPTokenReset(w http.ResponseWriter, _ *http.Request) {
+	if _, err := regenerateMCPHTTPToken(s.app.dataDir, os.Getenv); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if mcpHTTP.Load() != nil {
+		if err := s.app.startMCPHTTP(nil); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, s.mcpInfoPayload())
 }
 
 func (s *webServer) handleBackupExport(w http.ResponseWriter, r *http.Request) {

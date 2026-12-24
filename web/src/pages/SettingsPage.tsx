@@ -3,7 +3,7 @@ import { api } from '../api/client'
 import { copyText } from '../state/clipboard'
 import { useBowel } from '../state/store'
 import type { ExtraPort, MCPInfo } from '../types/bowel'
-import { matchesSettingsQuery, SETTINGS_SECTIONS } from './settingsHelpers'
+import { buildMcpConnectInfo, matchesSettingsQuery, SETTINGS_SECTIONS } from './settingsHelpers'
 
 const MIRROR_STORAGE_KEY = 'bowel_update_mirror'
 
@@ -27,6 +27,8 @@ export const SettingsPage: React.FC = () => {
   const [epLan, setEpLan] = useState(true)
 
   const [mcpInfo, setMcpInfo] = useState<MCPInfo | null>(null)
+  const [mcpListen, setMcpListen] = useState(':7900')
+  const [mcpBusy, setMcpBusy] = useState(false)
   const [showToken, setShowToken] = useState(false)
   const [dhcpServers, setDhcpServers] = useState<string[] | null>(null)
 
@@ -60,7 +62,15 @@ export const SettingsPage: React.FC = () => {
   }, [st?.mixedPort, lanIPsKey, bypassKey, st?.testUrl, st?.logLevel, st?.findProcess, st?.tunStack])
 
   useEffect(() => {
-    api.getMCP().then(setMcpInfo).catch(() => {})
+    api
+      .getMCP()
+      .then((info) => {
+        setMcpInfo(info)
+        if (info.config?.listen) {
+          setMcpListen(info.config.listen)
+        }
+      })
+      .catch(() => {})
   }, [])
 
   const show = (key: keyof typeof SETTINGS_SECTIONS) => matchesSettingsQuery(SETTINGS_SECTIONS[key], query)
@@ -133,6 +143,46 @@ export const SettingsPage: React.FC = () => {
       setCheckingUpdate(false)
     }
   }
+
+  const handleMcpUpdate = async (enabled: boolean, listen: string, okMsg: string) => {
+    setMcpBusy(true)
+    try {
+      const info = await api.setMCPHTTP(enabled, listen)
+      setMcpInfo(info)
+      if (info.config?.listen) {
+        setMcpListen(info.config.listen)
+      }
+      notify(okMsg)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '更新 MCP HTTP 设置失败', true)
+    } finally {
+      setMcpBusy(false)
+    }
+  }
+
+  const handleResetMcpToken = async () => {
+    if (!window.confirm('确定重置 MCP Bearer Token 吗？重置后已有 AI Agent 连接需更新为新令牌。')) return
+    setMcpBusy(true)
+    try {
+      const info = await api.resetMCPToken()
+      setMcpInfo(info)
+      setShowToken(true)
+      notify('MCP Token 已重置')
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '重置 MCP Token 失败', true)
+    } finally {
+      setMcpBusy(false)
+    }
+  }
+
+  const mcpConnect =
+    mcpInfo?.http?.on && mcpInfo.http.url
+      ? buildMcpConnectInfo(
+          mcpInfo.http.url,
+          mcpInfo.token || '',
+          typeof window !== 'undefined' ? window.location.hostname : '',
+        )
+      : null
 
   const handleApplyUpdate = async () => {
     if (!updateInfo) return
@@ -477,16 +527,88 @@ export const SettingsPage: React.FC = () => {
 
       {/* 5. MCP HTTP */}
       {show('mcp') && (
-        <section className="card" style={{ display: 'grid', gap: 10 }}>
-          <div className="kicker">MCP HTTP（AI Agent 远程接入）</div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ fontSize: 13 }}>
-              状态：
-              <span className={mcpInfo?.http?.on ? 'badge good' : 'badge'}>
-                {mcpInfo?.http?.on ? `已开启 (${mcpInfo.http.url})` : '未开启'}
+        <section className="card" style={{ display: 'grid', gap: 12 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
+            <div className="kicker">MCP HTTP（AI Agent 远程接入）</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span
+                className={
+                  mcpInfo?.http?.on ? 'badge good' : mcpInfo?.http?.error ? 'badge signal' : 'badge'
+                }
+              >
+                {mcpInfo?.http?.on ? '运行中' : mcpInfo?.http?.error ? '启动失败' : '未开启'}
               </span>
+              {mcpInfo?.config?.envManaged ? (
+                <span className="badge">由 BOWEL_MCP_HTTP 接管</span>
+              ) : (
+                <button
+                  type="button"
+                  className={mcpInfo?.http?.on ? 'btn sm danger' : 'btn sm primary'}
+                  disabled={mcpBusy}
+                  onClick={() =>
+                    void handleMcpUpdate(
+                      !mcpInfo?.http?.on,
+                      mcpListen,
+                      !mcpInfo?.http?.on ? 'MCP HTTP 服务已开启' : 'MCP HTTP 服务已关闭',
+                    )
+                  }
+                >
+                  {mcpBusy ? '处理中…' : mcpInfo?.http?.on ? '关闭 MCP HTTP' : '开启 MCP HTTP'}
+                </button>
+              )}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
+          </div>
+
+          <div className="muted" style={{ fontSize: 12.5 }}>
+            开启后，可在局域网或 VPN 中让 Claude Code、Cursor 等 AI Agent 通过 Streamable HTTP + Bearer Token 远程查看和调整 NAS 上的 Bowel 分流配置。
+          </div>
+
+          {mcpInfo?.http?.error && (
+            <div
+              style={{
+                padding: '8px 12px',
+                borderRadius: 6,
+                border: '1px solid var(--signal)',
+                color: 'var(--signal)',
+                fontSize: 12.5,
+              }}
+            >
+              启动异常：{mcpInfo.http.error}
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+            <label style={{ display: 'grid', gap: 6, fontSize: 12.5 }}>
+              <span>监听地址（端口或 IP:端口）</span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  className="input mono"
+                  style={{ flex: 1 }}
+                  placeholder=":7900"
+                  value={mcpListen}
+                  disabled={mcpBusy || Boolean(mcpInfo?.config?.envManaged)}
+                  onChange={(e) => setMcpListen(e.target.value)}
+                />
+                {!mcpInfo?.config?.envManaged && (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={mcpBusy}
+                    onClick={() =>
+                      void handleMcpUpdate(
+                        Boolean(mcpInfo?.config?.enabled || mcpInfo?.http?.on),
+                        mcpListen,
+                        mcpInfo?.http?.on ? '监听地址已应用并重启 MCP HTTP' : '监听地址已保存',
+                      )
+                    }
+                  >
+                    {mcpInfo?.http?.on ? '应用' : '保存'}
+                  </button>
+                )}
+              </div>
+            </label>
+
+            <label style={{ display: 'grid', gap: 6, fontSize: 12.5 }}>
               <span>Agent 变更策略</span>
               <select
                 className="select"
@@ -498,31 +620,149 @@ export const SettingsPage: React.FC = () => {
                 <option value="deny">仅允许读取 (deny)</option>
                 <option value="ask">默认拒绝（无窗口模式）</option>
               </select>
-            </div>
+            </label>
           </div>
-          {mcpInfo?.token && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <input
-                className="input mono"
-                style={{ flex: 1 }}
-                readOnly
-                type={showToken ? 'text' : 'password'}
-                value={mcpInfo.token}
-              />
-              <button type="button" className="btn sm" onClick={() => setShowToken((v) => !v)}>
-                {showToken ? '隐藏' : '显示'}
-              </button>
-              <button
-                type="button"
-                className="btn sm"
-                onClick={() => {
-                  void copyText(mcpInfo.token).then((ok) =>
-                    notify(ok ? 'MCP Token 已复制' : '复制失败，请点击「显示」后手动复制', !ok),
-                  )
-                }}
-              >
-                复制
-              </button>
+
+          {(st?.mcpPolicy || 'ask') === 'ask' && (
+            <div className="muted" style={{ fontSize: 12 }}>
+              提示：NAS 无窗口模式下无法弹出确认框，「默认拒绝」仅允许 AI Agent 读取状态；如需让 Agent 添加规则或切换节点，请将策略改为「允许修改 (allow)」。
+            </div>
+          )}
+
+          {mcpConnect && (
+            <div
+              style={{
+                display: 'grid',
+                gap: 10,
+                padding: '12px 14px',
+                borderRadius: 6,
+                background: 'var(--bg2)',
+                border: '1px solid var(--hair2)',
+              }}
+            >
+              <div style={{ display: 'grid', gap: 4 }}>
+                <span className="muted" style={{ fontSize: 12 }}>
+                  远程接入地址（Streamable HTTP）
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <input className="input mono" style={{ flex: 1 }} readOnly value={mcpConnect.url} />
+                  <button
+                    type="button"
+                    className="btn sm"
+                    onClick={() => {
+                      void copyText(mcpConnect.url).then((ok) =>
+                        notify(ok ? '接入地址已复制' : '复制失败，请手动复制', !ok),
+                      )
+                    }}
+                  >
+                    复制
+                  </button>
+                </div>
+              </div>
+
+              {mcpInfo?.token && (
+                <div style={{ display: 'grid', gap: 4 }}>
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    Bearer Token{mcpInfo.tokenFromEnv ? '（由环境变量 BOWEL_MCP_TOKEN 提供）' : ''}
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                    <input
+                      className="input mono"
+                      style={{ flex: '1 1 200px' }}
+                      readOnly
+                      type={showToken ? 'text' : 'password'}
+                      value={mcpInfo.token}
+                    />
+                    <button type="button" className="btn sm" onClick={() => setShowToken((v) => !v)}>
+                      {showToken ? '隐藏' : '显示'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => {
+                        void copyText(mcpInfo.token).then((ok) =>
+                          notify(ok ? 'MCP Token 已复制' : '复制失败，请点击「显示」后手动复制', !ok),
+                        )
+                      }}
+                    >
+                      复制
+                    </button>
+                    {!mcpInfo.tokenFromEnv && (
+                      <button
+                        type="button"
+                        className="btn sm danger"
+                        disabled={mcpBusy}
+                        onClick={() => void handleResetMcpToken()}
+                      >
+                        重置 Token
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {mcpConnect.claudeCmd && (
+                <div style={{ display: 'grid', gap: 4 }}>
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    Claude Code 一键接入命令
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input className="input mono" style={{ flex: 1 }} readOnly value={mcpConnect.claudeCmd} />
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => {
+                        void copyText(mcpConnect.claudeCmd).then((ok) =>
+                          notify(ok ? 'Claude Code 接入命令已复制' : '复制失败，请手动复制', !ok),
+                        )
+                      }}
+                    >
+                      复制
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {mcpConnect.jsonConfig && (
+                <details style={{ fontSize: 12.5 }}>
+                  <summary style={{ cursor: 'pointer', color: 'var(--ink2)' }}>
+                    查看通用 MCP JSON 配置（Cursor / Claude Desktop 等）
+                  </summary>
+                  <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+                    <pre
+                      className="mono"
+                      style={{
+                        margin: 0,
+                        padding: 10,
+                        borderRadius: 6,
+                        background: 'var(--card)',
+                        border: '1px solid var(--hair2)',
+                        fontSize: 11.5,
+                        overflowX: 'auto',
+                      }}
+                    >
+                      {mcpConnect.jsonConfig}
+                    </pre>
+                    <div>
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => {
+                          void copyText(mcpConnect.jsonConfig).then((ok) =>
+                            notify(ok ? 'MCP JSON 配置已复制' : '复制失败，请手动复制', !ok),
+                          )
+                        }}
+                      >
+                        复制 JSON 配置
+                      </button>
+                    </div>
+                  </div>
+                </details>
+              )}
+
+              <div className="muted" style={{ fontSize: 11.5 }}>
+                安全提示：MCP HTTP 默认使用明文传输令牌，请仅在受信任局域网、Tailscale/VPN 内访问，勿将端口直接暴露到公网。
+              </div>
             </div>
           )}
         </section>

@@ -9,7 +9,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -20,7 +22,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
@@ -43,6 +47,136 @@ func mcpTokenFile(dataDir string) string { return filepath.Join(dataDir, "mcp-to
 // `bowel mcp token` can tell a client about it from a shell that lacks the
 // service's environment. It goes when the endpoint does.
 func mcpRunFile(dataDir string) string { return filepath.Join(dataDir, "mcp-http.json") }
+
+// mcpHTTPConfigFile stores machine-local MCP HTTP toggle & listen address
+// configured from the Web UI when BOWEL_MCP_HTTP is not set.
+func mcpHTTPConfigFile(dataDir string) string {
+	return filepath.Join(dataDir, "mcp-http-config.json")
+}
+
+type mcpHTTPConfig struct {
+	Enabled bool   `json:"enabled"`
+	Listen  string `json:"listen"`
+}
+
+func normalizeMCPHTTPListen(raw string) (string, error) {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return ":" + mcpHTTPPort, nil
+	}
+	if !strings.Contains(v, ":") {
+		v = ":" + v
+	}
+	host, portStr, err := net.SplitHostPort(v)
+	if err != nil {
+		return "", fmt.Errorf("监听地址格式无效（示例 :7900 或 127.0.0.1:7900）: %w", err)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return "", fmt.Errorf("端口号必须在 1 到 65535 之间: %q", portStr)
+	}
+	if host != "" && host != "localhost" && net.ParseIP(host) == nil {
+		return "", fmt.Errorf("监听主机无效（留空表示全部网卡，或填写 localhost / 有效 IP）: %q", host)
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port)), nil
+}
+
+func readMCPHTTPConfig(dataDir string) mcpHTTPConfig {
+	def := mcpHTTPConfig{Enabled: false, Listen: ":" + mcpHTTPPort}
+	b, err := os.ReadFile(mcpHTTPConfigFile(dataDir))
+	if err != nil {
+		return def
+	}
+	var cfg mcpHTTPConfig
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		return def
+	}
+	if strings.TrimSpace(cfg.Listen) == "" {
+		cfg.Listen = def.Listen
+	}
+	return cfg
+}
+
+func writeMCPHTTPConfig(dataDir string, cfg mcpHTTPConfig) error {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dataDir, ".mcp-http-config-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if _, err := f.Write(append(b, '\n')); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, mcpHTTPConfigFile(dataDir))
+}
+
+// effectiveMCPHTTPAddr returns the listen address from BOWEL_MCP_HTTP if set,
+// otherwise from the persisted mcp-http-config.json when enabled.
+func effectiveMCPHTTPAddr(dataDir string, getenv func(string) string) (addr string, envManaged bool) {
+	if env := mcpHTTPAddr(getenv); env != "" {
+		return env, true
+	}
+	cfg := readMCPHTTPConfig(dataDir)
+	if !cfg.Enabled {
+		return "", false
+	}
+	norm, err := normalizeMCPHTTPListen(cfg.Listen)
+	if err != nil {
+		return ":" + mcpHTTPPort, false
+	}
+	return norm, false
+}
+
+// regenerateMCPHTTPToken replaces the on-disk MCP bearer token with a fresh
+// random token. Fails if BOWEL_MCP_TOKEN is set in the environment.
+func regenerateMCPHTTPToken(dataDir string, getenv func(string) string) (string, error) {
+	if strings.TrimSpace(getenv(mcpTokenEnv)) != "" {
+		return "", fmt.Errorf("令牌当前由环境变量 %s 控制，无法在界面重置", mcpTokenEnv)
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	tok := base64.RawURLEncoding.EncodeToString(b)
+	path := mcpTokenFile(dataDir)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".mcp-token-*")
+	if err != nil {
+		return "", err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if _, err := f.WriteString(tok + "\n"); err != nil {
+		_ = f.Close()
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return "", err
+	}
+	return tok, nil
+}
 
 // mcpRun is what mcpRunFile holds.
 type mcpRun struct {
@@ -91,7 +225,13 @@ type mcpHTTPState struct {
 	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
-var mcpHTTP atomic.Pointer[mcpHTTPState]
+var (
+	mcpHTTP          atomic.Pointer[mcpHTTPState]
+	mcpHTTPMu        sync.Mutex
+	mcpHTTPParentCtx context.Context
+	mcpHTTPCancel    context.CancelFunc
+	mcpHTTPDone      chan struct{}
+)
 
 // mcpHTTPView is the endpoint for get_status.
 func mcpHTTPView() map[string]any {
@@ -112,20 +252,102 @@ const remoteKey = "remote"
 
 func isRemote(s *mcp.Session) bool { return s != nil && s.Get(remoteKey) == true }
 
+// startMCPHTTP stops any active MCP HTTP listener and starts a new one using
+// the effective configuration (env var or persisted mcp-http-config.json).
+// It waits until the listener is bound (or fails) before returning.
+func (a *App) startMCPHTTP(parent context.Context) error {
+	mcpHTTPMu.Lock()
+	defer mcpHTTPMu.Unlock()
+
+	if mcpHTTPCancel != nil {
+		mcpHTTPCancel()
+		if mcpHTTPDone != nil {
+			<-mcpHTTPDone
+		}
+		mcpHTTPCancel = nil
+		mcpHTTPDone = nil
+	}
+
+	if parent == nil {
+		if mcpHTTPParentCtx != nil {
+			parent = mcpHTTPParentCtx
+		} else {
+			parent = context.Background()
+		}
+	}
+
+	addr, _ := effectiveMCPHTTPAddr(a.dataDir, os.Getenv)
+	if addr == "" {
+		_ = os.Remove(mcpRunFile(a.dataDir))
+		mcpHTTP.Store(nil)
+		return nil
+	}
+
+	ctx, cancel := context.WithCancel(parent)
+	done := make(chan struct{})
+	ready := make(chan error, 1)
+	mcpHTTPCancel = cancel
+	mcpHTTPDone = done
+
+	go func() {
+		defer close(done)
+		a.runMCPHTTP(ctx, ready)
+	}()
+
+	err := <-ready
+	if err != nil {
+		cancel()
+		<-done
+		mcpHTTPCancel = nil
+		mcpHTTPDone = nil
+		return err
+	}
+	return nil
+}
+
+// stopMCPHTTP stops the live MCP HTTP server if running.
+func (a *App) stopMCPHTTP() {
+	mcpHTTPMu.Lock()
+	defer mcpHTTPMu.Unlock()
+
+	if mcpHTTPCancel != nil {
+		mcpHTTPCancel()
+		if mcpHTTPDone != nil {
+			<-mcpHTTPDone
+		}
+		mcpHTTPCancel = nil
+		mcpHTTPDone = nil
+	}
+	_ = os.Remove(mcpRunFile(a.dataDir))
+	mcpHTTP.Store(nil)
+}
+
 // serveMCPHTTP serves the tools over HTTP until ctx is done, when
-// BOWEL_MCP_HTTP asks for it.
+// BOWEL_MCP_HTTP or mcp-http-config.json asks for it.
 func (a *App) serveMCPHTTP(ctx context.Context) {
+	a.runMCPHTTP(ctx, nil)
+}
+
+func (a *App) runMCPHTTP(ctx context.Context, ready chan<- error) {
+	signalReady := func(err error) {
+		if ready != nil {
+			ready <- err
+			ready = nil
+		}
+	}
 	// What a run that crashed left says nothing of this one.
 	_ = os.Remove(mcpRunFile(a.dataDir))
-	addr := mcpHTTPAddr(os.Getenv)
+	addr, _ := effectiveMCPHTTPAddr(a.dataDir, os.Getenv)
 	if addr == "" {
 		mcpHTTP.Store(nil)
+		signalReady(nil)
 		return
 	}
 	scheme := "http"
 	fail := func(err error) {
 		log.Println("mcp http:", err)
 		mcpHTTP.Store(&mcpHTTPState{URL: scheme + "://" + addr + mcp.HTTPPath, Error: err.Error()})
+		signalReady(err)
 	}
 	if on, _, _ := mcpTLSWanted(os.Getenv); on {
 		scheme = "https"
@@ -159,6 +381,7 @@ func (a *App) serveMCPHTTP(ctx context.Context) {
 	}
 	mcpHTTP.Store(st)
 	writeMCPRun(a.dataDir, run)
+	signalReady(nil)
 	defer os.Remove(mcpRunFile(a.dataDir))
 	if err := a.mcpHTTPServer().AcceptHTTP(ctx, l, token); err != nil && ctx.Err() == nil {
 		fail(err)
@@ -221,7 +444,8 @@ func mcpEndpointNow(dataDir string, getenv func(string) string) (mcpEndpoint, er
 		}
 		return ep, nil
 	}
-	ep := mcpEndpoint{listen: mcpHTTPAddr(getenv)}
+	listen, _ := effectiveMCPHTTPAddr(dataDir, getenv)
+	ep := mcpEndpoint{listen: listen}
 	if ep.listen == "" {
 		return ep, nil
 	}
