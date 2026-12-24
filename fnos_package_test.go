@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestFnosTemplateValid(t *testing.T) {
@@ -25,6 +27,8 @@ func TestFnosTemplateValid(t *testing.T) {
 		"= __VERSION__",
 		"platform",
 		"= __PLATFORM__",
+		"maintainer_url",
+		"= https://github.com/IronManCantFix/bowel_fn",
 		"desktop_uidir",
 		"desktop_applaunchname",
 		"= bowel.Application",
@@ -159,5 +163,15 @@ func TestFnosTemplateValid(t *testing.T) {
 	}
 	if out, err := exec.Command("bash", "-n", buildSh).CombinedOutput(); err != nil {
 		t.Fatalf("build-fnos.sh bash -n failed: %v\n%s", err, out)
+	}
+
+	// 8. GitHub Actions fnOS release workflow must be valid YAML.
+	wfBytes, err := os.ReadFile(filepath.Join(".github", "workflows", "fnos-release.yml"))
+	if err != nil {
+		t.Fatalf("read fnos-release.yml: %v", err)
+	}
+	var wf map[string]any
+	if err := yaml.Unmarshal(wfBytes, &wf); err != nil {
+		t.Fatalf("fnos-release.yml invalid YAML: %v", err)
 	}
 }

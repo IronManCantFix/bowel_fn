@@ -10,12 +10,17 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ARCH_ARG="all"
 SKIP_WEB=0
 SKIP_FETCH=0
+VERSION_OVERRIDE="${FNOS_VERSION:-}"
 FNPACK_VERSION="${FNPACK_VERSION:-1.2.3}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --arch)
       ARCH_ARG="${2:?missing value for --arch}"
+      shift 2
+      ;;
+    --version)
+      VERSION_OVERRIDE="${2:?missing value for --version}"
       shift 2
       ;;
     --skip-web)
@@ -27,7 +32,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: $0 [--arch amd64|arm64|all] [--skip-web] [--skip-fetch]"
+      echo "Usage: $0 [--arch amd64|arm64|all] [--version X.Y.Z] [--skip-web] [--skip-fetch]"
       exit 0
       ;;
     *)
@@ -47,8 +52,12 @@ case "$ARCH_ARG" in
     ;;
 esac
 
-VERSION="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$ROOT/mygo.json" | head -n1)"
-VERSION="${VERSION:-0.0.0-dev}"
+if [ -n "$VERSION_OVERRIDE" ]; then
+  VERSION="${VERSION_OVERRIDE#v}"
+else
+  VERSION="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$ROOT/mygo.json" | head -n1)"
+fi
+VERSION="${VERSION:-0.0.0}"
 OUT_DIR="$ROOT/build/fnos"
 mkdir -p "$OUT_DIR"
 
@@ -140,6 +149,10 @@ build_one() {
       .
   )
   chmod +x "$stage/app/bin/bowel"
+
+  # Also archive the standalone bowel binary for in-panel self-update.
+  local bin_tgz="$OUT_DIR/bowel-linux-$goarch.tar.gz"
+  COPYFILE_DISABLE=1 tar -czf "$bin_tgz" -C "$stage/app/bin" bowel
 
   # Bundle mihomo core, geo data, and mandatory licenses.
   cp "$core_bin" "$stage/app/bin/mihomo"

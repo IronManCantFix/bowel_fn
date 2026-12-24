@@ -1,0 +1,130 @@
+name: Build and Release fnOS FPK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 0.5.12 or 0.5.11.1; leave empty to auto-generate)'
+        required: false
+        default: ''
+      prerelease:
+        description: 'Mark release as pre-release'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fnos-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Resolve release version and tag
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          BASE_VER="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' mygo.json | head -n1)"
+          BASE_VER="${BASE_VER:-0.5.11}"
+
+          if [ -n "$INPUT_VERSION" ]; then
+            VER="${INPUT_VERSION#v}"
+            TAG="v${VER}"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            VER="${TAG#v}"
+          else
+            # Auto-increment version on every push to main: <base>.<run_number>
+            VER="${BASE_VER}.${GITHUB_RUN_NUMBER}"
+            TAG="v${VER}"
+          fi
+
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved version=${VER}, tag=${TAG}"
+
+      - name: Test and build Web UI
+        run: |
+          npm --prefix web ci
+          npm --prefix web test -- --run
+          npm --prefix web run typecheck
+          npm --prefix web run build
+
+      - name: Run Go Web & fnOS verification tests
+        run: |
+          go test -run "TestWeb|TestFnos|TestDockerBuildContext" -v .
+          go test -v ./internal/nowindow
+
+      - name: Build dual-arch fnOS .fpk packages (x86 & arm)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ./scripts/build-fnos.sh --arch all --skip-web --version "${{ steps.meta.outputs.version }}"
+
+      - name: Generate SHA-256 checksums
+        run: |
+          cd build/fnos
+          sha256sum \
+            "bowel-${{ steps.meta.outputs.version }}-x86.fpk" \
+            "bowel-${{ steps.meta.outputs.version }}-arm.fpk" \
+            "bowel-linux-amd64.tar.gz" \
+            "bowel-linux-arm64.tar.gz" \
+            > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bowel-fnos-${{ steps.meta.outputs.version }}
+          path: |
+            build/fnos/bowel-${{ steps.meta.outputs.version }}-x86.fpk
+            build/fnos/bowel-${{ steps.meta.outputs.version }}-arm.fpk
+            build/fnos/bowel-linux-amd64.tar.gz
+            build/fnos/bowel-linux-arm64.tar.gz
+            build/fnos/SHA256SUMS.txt
+
+      - name: Create and publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Bowel fnOS ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          prerelease: ${{ inputs.prerelease == true }}
+          make_latest: ${{ inputs.prerelease != true }}
+          files: |
+            build/fnos/bowel-${{ steps.meta.outputs.version }}-x86.fpk
+            build/fnos/bowel-${{ steps.meta.outputs.version }}-arm.fpk
+            build/fnos/bowel-linux-amd64.tar.gz
+            build/fnos/bowel-linux-arm64.tar.gz
+            build/fnos/SHA256SUMS.txt
