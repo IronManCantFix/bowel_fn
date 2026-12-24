@@ -2,6 +2,8 @@ import React, { useState } from 'react'
 import { IssueModal } from './components/IssueModal'
 import { Titlebar } from './components/Titlebar'
 import { Toast } from './components/Toast'
+import { HomePage } from './pages/HomePage'
+import { RoutesPage } from './pages/RoutesPage'
 import { BowelProvider, useBowel } from './state/store'
 
 const TokenGate: React.FC = () => {
@@ -70,14 +72,18 @@ const Shell: React.FC = () => {
       )}
 
       <main className="main-content">
-        <div className="page-wrap">
-          <div className="card">
-            <div className="kicker">{tab.toUpperCase()}</div>
-            <p className="muted" style={{ marginBottom: 0 }}>
-              正在加载视图…
-            </p>
+        {tab === 'home' && <HomePage />}
+        {tab === 'routes' && <RoutesPage />}
+        {tab !== 'home' && tab !== 'routes' && (
+          <div className="page-wrap">
+            <div className="card">
+              <div className="kicker">{tab.toUpperCase()}</div>
+              <p className="muted" style={{ marginBottom: 0 }}>
+                正在加载视图…
+              </p>
+            </div>
           </div>
-        </div>
+        )}
       </main>
 
       <IssueModal open={issuesOpen} onClose={() => setIssuesOpen(false)} />
