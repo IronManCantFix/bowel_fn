@@ -12,6 +12,7 @@
 !LICENSE
 !PACKAGING-EXCEPTION.md
 !skins/
+!web/dist/
 !scripts/fetch-core.sh
 !third_party/mygo/
 **/*_test.go

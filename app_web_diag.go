@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/oboo/moho/internal/nowindow"
 )
 
 // Diagnostics describes the NAS host environment relevant to running Bowel
@@ -102,7 +104,7 @@ func detectPort53Holder() string {
 	if ss, err := exec.LookPath("ss"); err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		defer cancel()
-		out, err := exec.CommandContext(ctx, ss, "-H", "-ulnp", "sport = :53").Output()
+		out, err := nowindow.CommandContext(ctx, ss, "-H", "-ulnp", "sport = :53").Output()
 		if err == nil {
 			line := strings.TrimSpace(string(out))
 			if line != "" {
