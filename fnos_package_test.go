@@ -28,8 +28,6 @@ func TestFnosTemplateValid(t *testing.T) {
 		"desktop_uidir",
 		"desktop_applaunchname",
 		"= bowel.Application",
-		"service_port",
-		"= 7898",
 	} {
 		if !strings.Contains(manifest, want) {
 			t.Errorf("manifest missing %q", want)
@@ -73,11 +71,13 @@ func TestFnosTemplateValid(t *testing.T) {
 	}
 	var uiCfg struct {
 		URL map[string]struct {
-			Title    string `json:"title"`
-			Type     string `json:"type"`
-			Protocol string `json:"protocol"`
-			Port     string `json:"port"`
-			URL      string `json:"url"`
+			Title         string `json:"title"`
+			Type          string `json:"type"`
+			Protocol      string `json:"protocol"`
+			Port          string `json:"port"`
+			URL           string `json:"url"`
+			GatewayPrefix string `json:"gatewayPrefix"`
+			GatewaySocket string `json:"gatewaySocket"`
 		} `json:".url"`
 	}
 	if err := json.Unmarshal(uiBytes, &uiCfg); err != nil {
@@ -87,7 +87,7 @@ func TestFnosTemplateValid(t *testing.T) {
 	if !ok {
 		t.Fatalf("ui/config missing .url[\"bowel.Application\"]")
 	}
-	if entry.Type != "iframe" || entry.Protocol != "http" || entry.Port != "7898" || entry.URL != "/" {
+	if entry.Type != "iframe" || entry.Port != "" || entry.URL != "/app/bowel/" || entry.GatewayPrefix != "/app/bowel" || entry.GatewaySocket != "app.sock" {
 		t.Fatalf("unexpected ui/config entry: %+v", entry)
 	}
 

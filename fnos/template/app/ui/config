@@ -4,9 +4,10 @@
       "title": "Bowel",
       "icon": "images/icon_{0}.png",
       "type": "iframe",
-      "protocol": "http",
-      "port": "7898",
-      "url": "/",
+      "protocol": "",
+      "url": "/app/bowel/",
+      "gatewayPrefix": "/app/bowel",
+      "gatewaySocket": "app.sock",
       "allUsers": false
     }
   }

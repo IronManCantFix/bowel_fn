@@ -204,10 +204,14 @@ func (s *webServer) registerAPI(mux *http.ServeMux) {
 }
 
 func (s *webServer) handleHealth(w http.ResponseWriter, r *http.Request) {
+	userName := strings.TrimSpace(r.Header.Get("X-Trim-Username"))
+	if userName == "" {
+		userName = strings.TrimSpace(r.Header.Get("X-User-Name"))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"version": cliVersion(),
-		"user":    strings.TrimSpace(r.Header.Get("X-User-Name")),
+		"user":    userName,
 		"isAdmin": strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Is-Admin")), "true"),
 		"viaUnix": fromUnixSocket(r.Context()),
 	})
@@ -396,17 +400,20 @@ func (s *webServer) staticHandler() http.Handler {
 		if clean == "" {
 			clean = "index.html"
 		}
-		if info, err := fs.Stat(dist, clean); err == nil && !info.IsDir() {
-			fileServer.ServeHTTP(w, r)
-			return
+		if clean != "index.html" {
+			if info, err := fs.Stat(dist, clean); err == nil && !info.IsDir() {
+				fileServer.ServeHTTP(w, r)
+				return
+			}
 		}
-		// SPA fallback to index.html for client-side routes.
+		// Serve index.html with no-cache so upgraded .fpk bundles always load fresh hashed assets.
 		b, err := fs.ReadFile(dist, "index.html")
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = w.Write(b)
 	})
 }

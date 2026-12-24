@@ -58,17 +58,13 @@ start_app() {
     export BOWEL_CONTAINER=1
     export BOWEL_WEB_SOCKET="$SOCK_FILE"
     export BOWEL_WEB_SOCKET_MODE="${BOWEL_WEB_SOCKET_MODE:-0660}"
-    if [ -z "${BOWEL_WEB_SOCKET_GROUP:-}" ]; then
-        for grp in trim www-data nginx; do
-            if grep -q "^${grp}:" /etc/group 2>/dev/null; then
-                export BOWEL_WEB_SOCKET_GROUP="$grp"
-                break
-            fi
-        done
+    if [ -z "${BOWEL_WEB_SOCKET_GROUP:-}" ] && grep -q "^trim:" /etc/group 2>/dev/null; then
+        export BOWEL_WEB_SOCKET_GROUP="trim"
     fi
-    export BOWEL_WEB_HTTP="${BOWEL_WEB_HTTP:-:7898}"
+    # Web UI is served exclusively through fnOS Unified Gateway via app.sock (no exposed Web TCP port by default).
+    export BOWEL_WEB_HTTP="${BOWEL_WEB_HTTP:-}"
     export BOWEL_WEB_PREFIX="${BOWEL_WEB_PREFIX:-/app/bowel}"
-    export BOWEL_MCP_HTTP="${BOWEL_MCP_HTTP:-:7900}"
+    export BOWEL_MCP_HTTP="${BOWEL_MCP_HTTP:-}"
 
     nohup "$BIN" daemon >> "$LOG_FILE" 2>&1 &
     NEW_PID=$!
