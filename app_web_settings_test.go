@@ -1,0 +1,151 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/oboo/moho/internal/core"
+)
+
+func TestWebSettingsValidationPreservesDisk(t *testing.T) {
+	a := newTestWebApp(t)
+	ws := newWebServer(a, webConfig{Prefix: "/app/bowel"})
+	h := ws.Handler()
+
+	settingsFile := filepath.Join(a.dataDir, "settings.json")
+	beforeDisk, _ := os.ReadFile(settingsFile)
+	beforePort := a.settings.Get().MixedPort
+
+	// 1. Out-of-range mixedPort -> 400 and disk untouched.
+	rec := doWebJSON(t, h, http.MethodPost, "/api/settings", map[string]any{"mixedPort": 99999})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid mixedPort: got %d, want 400", rec.Code)
+	}
+
+	// 2. Duplicate extraPorts colliding with MixedPort -> 400 and disk untouched.
+	rec = doWebJSON(t, h, http.MethodPost, "/api/settings", map[string]any{
+		"extraPorts": []map[string]any{{"port": beforePort, "route": "ai"}},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("duplicate extraPort: got %d, want 400 (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	// 3. Invalid CIDR in lanAllowedIps -> 400 and disk untouched.
+	rec = doWebJSON(t, h, http.MethodPost, "/api/settings", map[string]any{
+		"lanAllowedIps": []string{"not-a-cidr"},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid CIDR: got %d, want 400 (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	afterBadDisk, _ := os.ReadFile(settingsFile)
+	if !bytes.Equal(beforeDisk, afterBadDisk) {
+		t.Fatalf("settings.json changed after invalid patches")
+	}
+
+	// 4. Valid app-only patch (appearance + language) -> 200 without needing mihomo.
+	rec = doWebJSON(t, h, http.MethodPost, "/api/settings", map[string]any{
+		"appearance": "dark",
+		"language":   "en",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid app-only patch: %d %s", rec.Code, rec.Body.String())
+	}
+	var snap Snapshot
+	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Settings.Appearance != "dark" || snap.Settings.Language != "en" {
+		t.Fatalf("settings not updated: %+v", snap.Settings)
+	}
+
+	// 5. Valid mixedPort patch.
+	p, err := core.FreePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = doWebJSON(t, h, http.MethodPost, "/api/settings", map[string]any{"mixedPort": p})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid mixedPort patch: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Settings.MixedPort != p {
+		t.Fatalf("expected mixedPort=%d, got %d", p, snap.Settings.MixedPort)
+	}
+}
+
+func doBackupUpload(t *testing.T, h http.Handler, data []byte, password, mode string) *httptest.ResponseRecorder {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, err := mw.CreateFormFile("file", "backup.bowel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if password != "" {
+		_ = mw.WriteField("password", password)
+	}
+	if mode != "" {
+		_ = mw.WriteField("mode", mode)
+	}
+	_ = mw.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/backup/import", &buf)
+	req.RemoteAddr = "127.0.0.1:54321"
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestWebBackupExportAndInvalidImport(t *testing.T) {
+	a := newTestWebApp(t)
+	ws := newWebServer(a, webConfig{Prefix: "/app/bowel"})
+	h := ws.Handler()
+
+	// Export encrypted backup.
+	rec := doWebJSON(t, h, http.MethodPost, "/api/backup/export", map[string]string{"password": "pass"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("export backup: %d %s", rec.Code, rec.Body.String())
+	}
+	exported := rec.Body.Bytes()
+	if len(exported) == 0 {
+		t.Fatalf("expected non-empty backup bytes")
+	}
+
+	// Corrupted bytes -> 400.
+	rec = doBackupUpload(t, h, []byte("not-a-valid-backup"), "pass", "replace")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("corrupted backup import: got %d, want 400", rec.Code)
+	}
+
+	// Wrong password -> 400.
+	rec = doBackupUpload(t, h, exported, "wrong-password", "replace")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("wrong password backup import: got %d, want 400", rec.Code)
+	}
+
+	// Valid password import.
+	rec = doBackupUpload(t, h, exported, "pass", "replace")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid backup import: %d %s", rec.Code, rec.Body.String())
+	}
+	var snap Snapshot
+	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if !snap.CanUndoImport {
+		t.Fatalf("expected CanUndoImport == true after import")
+	}
+}

@@ -47,6 +47,13 @@ func newTestWebApp(t *testing.T) *App {
 		t.Fatal(err)
 	}
 	a.headless = true
+	stub := filepath.Join(dir, "stub-mihomo")
+	if err := os.WriteFile(stub, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a.core.Bin = stub
+	a.core.Tester = func(string) error { return nil }
+	a.core.Spawn = func(string) (core.Process, error) { return nil, core.ErrIdle }
 	if port, err := core.FreePort(); err == nil {
 		_, _ = a.settings.Update(func(s *settings.Settings) { s.MixedPort = port })
 	}

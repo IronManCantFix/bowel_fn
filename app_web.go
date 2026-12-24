@@ -178,6 +178,10 @@ func (s *webServer) registerAPI(mux *http.ServeMux) {
 		Handler:   s.handleWS,
 	})
 	s.registerCoreAPI(mux)
+	s.registerRoutesAPI(mux)
+	s.registerActivityAPI(mux)
+	s.registerProvidersAPI(mux)
+	s.registerSettingsAPI(mux)
 	for _, fn := range s.apiHooks {
 		fn(mux)
 	}
@@ -332,12 +336,20 @@ func (s *webServer) staticHandler() http.Handler {
 	dist, hasIndex := webDistFS()
 	if !hasIndex {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				writeErr(w, http.StatusNotFound, errors.New("not found"))
+				return
+			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = io.WriteString(w, `<!doctype html><meta charset="utf-8"><title>Bowel Web UI</title><p>Web UI assets are not built yet. Run <code>npm --prefix web run build</code> and rebuild bowel.</p>`)
 		})
 	}
 	fileServer := http.FileServer(http.FS(dist))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			writeErr(w, http.StatusNotFound, errors.New("not found"))
+			return
+		}
 		clean := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if clean == "" {
 			clean = "index.html"
