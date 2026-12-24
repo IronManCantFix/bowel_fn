@@ -15,7 +15,9 @@ import (
 	"github.com/egoist/mygo"
 	"golang.org/x/net/websocket"
 
+	"github.com/oboo/moho/internal/core"
 	"github.com/oboo/moho/internal/gateway"
+	"github.com/oboo/moho/internal/settings"
 	"github.com/oboo/moho/internal/sysproxy"
 )
 
@@ -45,6 +47,10 @@ func newTestWebApp(t *testing.T) *App {
 		t.Fatal(err)
 	}
 	a.headless = true
+	if port, err := core.FreePort(); err == nil {
+		_, _ = a.settings.Update(func(s *settings.Settings) { s.MixedPort = port })
+	}
+	t.Cleanup(a.shutdown)
 	return a
 }
 

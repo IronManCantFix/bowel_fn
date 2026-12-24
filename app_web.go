@@ -177,6 +177,7 @@ func (s *webServer) registerAPI(mux *http.ServeMux) {
 		Handshake: func(*websocket.Config, *http.Request) error { return nil },
 		Handler:   s.handleWS,
 	})
+	s.registerCoreAPI(mux)
 	for _, fn := range s.apiHooks {
 		fn(mux)
 	}
