@@ -7,6 +7,14 @@ import { HomePage } from './pages/HomePage'
 import { ProvidersPage } from './pages/ProvidersPage'
 import { RoutesPage } from './pages/RoutesPage'
 import { SettingsPage } from './pages/SettingsPage'
+import {
+  issueKey,
+  loadDismissedIssues,
+  loadHideIssueBanner,
+  saveDismissedIssues,
+  saveHideIssueBanner,
+  shouldShowIssueBanner,
+} from './state/issueBanner'
 import { BowelProvider, useBowel } from './state/store'
 
 const TokenGate: React.FC = () => {
@@ -58,14 +66,38 @@ const TokenGate: React.FC = () => {
 const Shell: React.FC = () => {
   const { snapshot, tab, setTab } = useBowel()
   const [issuesOpen, setIssuesOpen] = useState(false)
+  const [dismissedIssues, setDismissedIssues] = useState<string[]>(() => loadDismissedIssues())
+  const [hideBanner, setHideBanner] = useState<boolean>(() => loadHideIssueBanner())
 
   const issue = snapshot?.issue
+  const showBanner = shouldShowIssueBanner(issue, hideBanner, dismissedIssues)
+
+  const handleDismissCurrent = () => {
+    if (!issue) return
+    const k = issueKey(issue)
+    setDismissedIssues((prev) => {
+      if (prev.includes(k)) return prev
+      const next = [...prev, k]
+      saveDismissedIssues(next)
+      return next
+    })
+  }
+
+  const handleToggleHideBanner = (nextHide: boolean) => {
+    setHideBanner(nextHide)
+    saveHideIssueBanner(nextHide)
+  }
+
+  const handleRestoreDismissed = () => {
+    setDismissedIssues([])
+    saveDismissedIssues([])
+  }
 
   return (
     <div className="app-shell">
       <Titlebar onOpenIssues={() => setIssuesOpen(true)} />
 
-      {issue && (
+      {showBanner && issue && (
         <div className={issue.level === 'warn' ? 'breaking warn' : 'breaking'}>
           <span className="breaking-tag">{issue.level === 'warn' ? '提醒' : '故障'}</span>
           <span>{issue.text}</span>
@@ -80,6 +112,15 @@ const Shell: React.FC = () => {
           >
             {issue.label || '查看详情'}
           </button>
+          <button
+            type="button"
+            className="breaking-close"
+            title="关闭此提醒（可在右上角状态栏随时查看）"
+            aria-label="关闭此提醒"
+            onClick={handleDismissCurrent}
+          >
+            ×
+          </button>
         </div>
       )}
 
@@ -91,7 +132,14 @@ const Shell: React.FC = () => {
         {tab === 'settings' && <SettingsPage />}
       </main>
 
-      <IssueModal open={issuesOpen} onClose={() => setIssuesOpen(false)} />
+      <IssueModal
+        open={issuesOpen}
+        onClose={() => setIssuesOpen(false)}
+        hideBanner={hideBanner}
+        onToggleHideBanner={handleToggleHideBanner}
+        hasDismissed={dismissedIssues.length > 0}
+        onRestoreDismissed={handleRestoreDismissed}
+      />
       <TokenGate />
       <Toast />
     </div>

@@ -1,7 +1,23 @@
 import React from 'react'
 import { useBowel } from '../state/store'
 
-export const IssueModal: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
+export interface IssueModalProps {
+  open: boolean
+  onClose: () => void
+  hideBanner: boolean
+  onToggleHideBanner: (hide: boolean) => void
+  hasDismissed: boolean
+  onRestoreDismissed: () => void
+}
+
+export const IssueModal: React.FC<IssueModalProps> = ({
+  open,
+  onClose,
+  hideBanner,
+  onToggleHideBanner,
+  hasDismissed,
+  onRestoreDismissed,
+}) => {
   const { snapshot, diagnostics, setTab } = useBowel()
   if (!open) return null
 
@@ -54,8 +70,32 @@ export const IssueModal: React.FC<{ open: boolean; onClose: () => void }> = ({ o
           )}
         </div>
 
-        <div className="kicker" style={{ marginBottom: 8 }}>
-          异常与提醒（{issues.length}）
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            marginBottom: 8,
+          }}
+        >
+          <div className="kicker">异常与提醒（{issues.length}）</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={!hideBanner}
+                onChange={(e) => onToggleHideBanner(!e.target.checked)}
+              />
+              <span className="muted">顶部显示提醒条</span>
+            </label>
+            {!hideBanner && hasDismissed && (
+              <button type="button" className="btn sm" onClick={onRestoreDismissed}>
+                恢复已关闭
+              </button>
+            )}
+          </div>
         </div>
         {issues.length === 0 ? (
           <div className="muted" style={{ fontSize: 13 }}>

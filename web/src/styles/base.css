@@ -230,6 +230,24 @@ textarea {
   white-space: nowrap;
 }
 
+.breaking-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mute);
+  font-size: 16px;
+  line-height: 1;
+  flex: none;
+}
+
+.breaking-close:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
 /* Main scrolling area */
 .main-content {
   flex: 1;
