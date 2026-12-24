@@ -13,16 +13,30 @@ import (
 func TestFnosTemplateValid(t *testing.T) {
 	root := filepath.Join("fnos", "template")
 
-	// 1. manifest must exist and carry required placeholders.
+	// 1. manifest must exist and carry official fnpack fields (no invalid arch key).
 	manifestBytes, err := os.ReadFile(filepath.Join(root, "manifest"))
 	if err != nil {
 		t.Fatalf("read manifest: %v", err)
 	}
 	manifest := string(manifestBytes)
-	for _, want := range []string{"appname = bowel", "version = __VERSION__", "platform = __PLATFORM__", "desktop_uidir = ui", "service_port = 7898"} {
+	for _, want := range []string{
+		"appname",
+		"= bowel",
+		"= __VERSION__",
+		"platform",
+		"= __PLATFORM__",
+		"desktop_uidir",
+		"desktop_applaunchname",
+		"= bowel.Application",
+		"service_port",
+		"= 7898",
+	} {
 		if !strings.Contains(manifest, want) {
 			t.Errorf("manifest missing %q", want)
 		}
+	}
+	if strings.Contains(manifest, "\narch ") || strings.Contains(manifest, "\narch=") {
+		t.Errorf("manifest must not include non-standard arch key; use platform only")
 	}
 
 	// 2. config/privilege strict JSON with run-as = root.
@@ -52,44 +66,57 @@ func TestFnosTemplateValid(t *testing.T) {
 		t.Fatalf("resource invalid JSON: %v", err)
 	}
 
-	// 4. app/ui/config strict JSON with iframe + gatewayPrefix + gatewaySocket.
+	// 4. app/ui/config strict JSON with bowel.Application entry matching desktop_applaunchname.
 	uiBytes, err := os.ReadFile(filepath.Join(root, "app", "ui", "config"))
 	if err != nil {
 		t.Fatalf("read ui/config: %v", err)
 	}
 	var uiCfg struct {
 		URL map[string]struct {
-			Title         string `json:"title"`
-			Type          string `json:"type"`
-			GatewayPrefix string `json:"gatewayPrefix"`
-			GatewaySocket string `json:"gatewaySocket"`
-			URL           string `json:"url"`
+			Title    string `json:"title"`
+			Type     string `json:"type"`
+			Protocol string `json:"protocol"`
+			Port     string `json:"port"`
+			URL      string `json:"url"`
 		} `json:".url"`
 	}
 	if err := json.Unmarshal(uiBytes, &uiCfg); err != nil {
 		t.Fatalf("ui/config invalid JSON: %v", err)
 	}
-	entry, ok := uiCfg.URL["bowel.main"]
+	entry, ok := uiCfg.URL["bowel.Application"]
 	if !ok {
-		t.Fatalf("ui/config missing .url[\"bowel.main\"]")
+		t.Fatalf("ui/config missing .url[\"bowel.Application\"]")
 	}
-	if entry.Type != "iframe" || entry.GatewayPrefix != "/app/bowel" || entry.GatewaySocket != "app.sock" || entry.URL != "/app/bowel/" {
+	if entry.Type != "iframe" || entry.Protocol != "http" || entry.Port != "7898" || entry.URL != "/" {
 		t.Fatalf("unexpected ui/config entry: %+v", entry)
 	}
 
-	// 5. cmd/main executable and valid POSIX shell syntax.
-	cmdMain := filepath.Join(root, "cmd", "main")
-	info, err := os.Stat(cmdMain)
-	if err != nil {
-		t.Fatalf("stat cmd/main: %v", err)
+	// 5. cmd lifecycle scripts exist, are executable, and pass POSIX sh syntax check.
+	hooks := []string{
+		"main",
+		"install_init",
+		"install_callback",
+		"uninstall_init",
+		"uninstall_callback",
+		"upgrade_init",
+		"upgrade_callback",
+		"config_init",
+		"config_callback",
 	}
-	if info.Mode()&0o111 == 0 {
-		t.Fatalf("cmd/main is not executable: mode %o", info.Mode())
+	for _, name := range hooks {
+		p := filepath.Join(root, "cmd", name)
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("stat cmd/%s: %v", name, err)
+		}
+		if info.Mode()&0o111 == 0 {
+			t.Fatalf("cmd/%s is not executable: mode %o", name, info.Mode())
+		}
+		if out, err := exec.Command("sh", "-n", p).CombinedOutput(); err != nil {
+			t.Fatalf("cmd/%s sh -n failed: %v\n%s", name, err, out)
+		}
 	}
-	if out, err := exec.Command("sh", "-n", cmdMain).CombinedOutput(); err != nil {
-		t.Fatalf("cmd/main sh -n failed: %v\n%s", err, out)
-	}
-	cmdMainBytes, err := os.ReadFile(cmdMain)
+	cmdMainBytes, err := os.ReadFile(filepath.Join(root, "cmd", "main"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,12 +124,12 @@ func TestFnosTemplateValid(t *testing.T) {
 		t.Fatalf("cmd/main missing rotate_log helper for NAS log rotation")
 	}
 
-	// 6. Icons exist and are valid PNGs with expected dimensions.
+	// 6. Icons exist and match official fnpack dimensions (64x64 and 256x256).
 	for _, ic := range []struct {
 		path string
 		size int
 	}{
-		{filepath.Join(root, "ICON.PNG"), 128},
+		{filepath.Join(root, "ICON.PNG"), 64},
 		{filepath.Join(root, "ICON_256.PNG"), 256},
 		{filepath.Join(root, "app", "ui", "images", "icon_64.png"), 64},
 		{filepath.Join(root, "app", "ui", "images", "icon_256.png"), 256},

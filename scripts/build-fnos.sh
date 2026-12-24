@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds native fnOS .fpk packages for Bowel (no Docker).
+# Builds native fnOS .fpk packages for Bowel (no Docker) using official fnpack.
 # Usage:
 #   ./scripts/build-fnos.sh --arch amd64
 #   ./scripts/build-fnos.sh --arch arm64
@@ -10,6 +10,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ARCH_ARG="all"
 SKIP_WEB=0
 SKIP_FETCH=0
+FNPACK_VERSION="${FNPACK_VERSION:-1.2.3}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -51,6 +52,39 @@ VERSION="${VERSION:-0.0.0-dev}"
 OUT_DIR="$ROOT/build/fnos"
 mkdir -p "$OUT_DIR"
 
+ensure_fnpack() {
+  if command -v fnpack >/dev/null 2>&1; then
+    command -v fnpack
+    return 0
+  fi
+  local local_bin="$ROOT/build/tools/fnpack"
+  if [ -x "$local_bin" ]; then
+    echo "$local_bin"
+    return 0
+  fi
+  local host_os host_arch
+  host_os="$(go env GOOS)"
+  host_arch="$(go env GOARCH)"
+  mkdir -p "$ROOT/build/tools"
+  local url="https://static2.fnnas.com/fnpack/fnpack-${FNPACK_VERSION}-${host_os}-${host_arch}"
+  echo "--> Downloading official fnpack ${FNPACK_VERSION} (${host_os}-${host_arch})" >&2
+  if curl -fsSL --retry 3 -o "$local_bin" "$url"; then
+    chmod +x "$local_bin"
+    echo "$local_bin"
+    return 0
+  fi
+  rm -f "$local_bin"
+  return 1
+}
+
+md5_of() {
+  if command -v md5sum >/dev/null 2>&1; then
+    md5sum "$1" | awk '{print $1}'
+  else
+    md5 -q "$1"
+  fi
+}
+
 if [ "$SKIP_WEB" -eq 0 ]; then
   echo "==> Building embedded Web UI (web/dist)"
   if [ ! -d "$ROOT/web/node_modules" ]; then
@@ -58,6 +92,8 @@ if [ "$SKIP_WEB" -eq 0 ]; then
   fi
   npm --prefix "$ROOT/web" run build
 fi
+
+FNPACK_BIN="$(ensure_fnpack || true)"
 
 build_one() {
   local goarch="$1"
@@ -86,6 +122,7 @@ build_one() {
   rm -rf "$stage"
   mkdir -p "$stage"
   cp -R "$ROOT/fnos/template/." "$stage/"
+  mkdir -p "$stage/wizard"
 
   # Render manifest with version & platform.
   sed -e "s/__VERSION__/$VERSION/g" -e "s/__PLATFORM__/$platform/g" \
@@ -107,7 +144,7 @@ build_one() {
   # Bundle mihomo core, geo data, and mandatory licenses.
   cp "$core_bin" "$stage/app/bin/mihomo"
   chmod +x "$stage/app/bin/mihomo"
-  chmod +x "$stage/cmd/main"
+  chmod +x "$stage/cmd/"*
 
   if [ -d "$ROOT/resources/geo" ]; then
     cp -R "$ROOT/resources/geo/." "$stage/app/geo/"
@@ -118,23 +155,34 @@ build_one() {
     cp -R "$ROOT/resources/licenses/mihomo/." "$stage/app/licenses/mihomo/"
   fi
 
+  # Remove macOS metadata files if any.
+  find "$stage" -name '.DS_Store' -delete
+
   local fpk="$OUT_DIR/bowel-$VERSION-$platform.fpk"
   rm -f "$fpk"
 
-  if command -v fnpack >/dev/null 2>&1; then
-    echo "--> Packaging with official fnpack (unsigned)"
-    (cd "$stage" && fnpack build --nosign -o "$fpk")
+  if [ -n "$FNPACK_BIN" ]; then
+    echo "--> Packaging with official fnpack ($FNPACK_BIN)"
+    local build_tmp="$OUT_DIR/fnpack-out-$platform"
+    rm -rf "$build_tmp"
+    mkdir -p "$build_tmp"
+    (cd "$build_tmp" && "$FNPACK_BIN" build -d "$stage")
+    mv "$build_tmp/bowel.fpk" "$fpk"
+    rm -rf "$build_tmp"
   else
-    echo "--> fnpack not found; assembling standard .fpk tar.gz archive (unsigned)"
+    echo "--> fnpack unavailable; assembling .fpk tar.gz with MD5 checksum"
     local pkg_tmp="$OUT_DIR/pkg-$platform"
     rm -rf "$pkg_tmp"
     mkdir -p "$pkg_tmp"
     COPYFILE_DISABLE=1 tar -czf "$pkg_tmp/app.tgz" -C "$stage/app" .
-    cp "$stage/manifest" "$stage/ICON.PNG" "$stage/ICON_256.PNG" "$pkg_tmp/"
-    cp -R "$stage/config" "$stage/cmd" "$pkg_tmp/"
-    COPYFILE_DISABLE=1 tar -czf "$fpk" -C "$pkg_tmp" .
+    local sum
+    sum="$(md5_of "$pkg_tmp/app.tgz")"
+    cp "$stage/manifest" "$pkg_tmp/manifest"
+    printf 'checksum              = %s\n' "$sum" >> "$pkg_tmp/manifest"
+    cp "$stage/ICON.PNG" "$stage/ICON_256.PNG" "$pkg_tmp/"
+    cp -R "$stage/config" "$stage/cmd" "$stage/wizard" "$pkg_tmp/"
+    (cd "$pkg_tmp" && COPYFILE_DISABLE=1 tar -czf "$fpk" app.tgz cmd config ICON.PNG ICON_256.PNG manifest wizard)
     rm -rf "$pkg_tmp"
-    echo "NOTE: Built unsigned .fpk fallback. For fnOS Store release, run 'fnpack build' inside $stage."
   fi
 
   echo "==> Built: $fpk ($(du -h "$fpk" | awk '{print $1}'))"

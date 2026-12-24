@@ -1,12 +1,12 @@
 {
   ".url": {
-    "bowel.main": {
+    "bowel.Application": {
       "title": "Bowel",
       "icon": "images/icon_{0}.png",
       "type": "iframe",
-      "gatewayPrefix": "/app/bowel",
-      "gatewaySocket": "app.sock",
-      "url": "/app/bowel/",
+      "protocol": "http",
+      "port": "7898",
+      "url": "/",
       "allUsers": false
     }
   }
