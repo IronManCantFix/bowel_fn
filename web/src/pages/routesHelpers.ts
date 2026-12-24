@@ -1,4 +1,36 @@
-import type { NodeTest, NodeView } from '../types/bowel'
+import type { NodeTest, NodeView, RoutePolicy, UserRule } from '../types/bowel'
+
+export const DEFAULT_RULE_KIND: UserRule['kind'] = 'suffix'
+
+export const RULE_KINDS: { value: UserRule['kind']; label: string }[] = [
+  { value: 'suffix', label: '域名后缀 (DOMAIN-SUFFIX)' },
+  { value: 'domain', label: '精确域名 (DOMAIN)' },
+  { value: 'keyword', label: '域名关键字 (KEYWORD)' },
+  { value: 'ip', label: 'IP / CIDR' },
+]
+
+export function isDownloadStrategy(policy?: RoutePolicy): boolean {
+  return (policy?.mode || 'auto') === 'auto' && (policy?.downloadEvery ?? 0) > 0
+}
+
+export function buildStrategyPolicy(
+  strategy: 'auto' | 'order' | 'fixed' | 'download',
+  prev?: RoutePolicy,
+  downloadHours = 6,
+): RoutePolicy {
+  if (strategy === 'download') {
+    return {
+      ...prev,
+      mode: 'auto',
+      downloadEvery: prev?.downloadEvery && prev.downloadEvery > 0 ? prev.downloadEvery : downloadHours,
+    }
+  }
+  return {
+    ...prev,
+    mode: strategy,
+    downloadEvery: 0,
+  }
+}
 
 export interface NodeFilterOptions {
   query?: string

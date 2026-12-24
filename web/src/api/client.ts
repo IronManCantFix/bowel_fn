@@ -148,7 +148,8 @@ export const api = {
   updateRuleSet: (id: string) => request<Snapshot>('POST', 'api/rulesets/update', { id }),
 
   getConnections: () => request<Conn[]>('GET', 'api/connections'),
-  closeConnections: (ids: string[]) => request<{ closed: number }>('POST', 'api/connections/close', { ids }),
+  closeConnections: (ids: string[], all = false) =>
+    request<{ closed: number; all?: boolean }>('POST', 'api/connections/close', { ids, all }),
   getLogs: (after = 0) => request<LogLine[]>('GET', `api/logs?after=${after}`),
 
   addProvider: (input: string, name = '') => request<ProviderView>('POST', 'api/providers/add', { input, name }),

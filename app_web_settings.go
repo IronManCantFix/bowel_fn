@@ -44,40 +44,52 @@ func (s *webServer) handleSettingsUpdate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// Merge incoming JSON fields onto a clone of current settings and validate strictly before saving.
-	cur := s.app.settings.Get().Clone()
-	baseBytes, err := json.Marshal(cur)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
+	// Reject internal/read-only fields that must not be mutated from Web settings patch.
+	disallowed := map[string]bool{
+		"nearby":          true,
+		"openAtLogin":     true,
+		"loginNeedsAdmin": true,
 	}
-	var merged map[string]json.RawMessage
-	if err := json.Unmarshal(baseBytes, &merged); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	for k, v := range patch {
-		merged[k] = v
-	}
-	mergedBytes, err := json.Marshal(merged)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	var next settings.Settings
-	if err := json.Unmarshal(mergedBytes, &next); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	next.Tidy()
-	if err := next.Validate(); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
+	for k := range patch {
+		if disallowed[k] {
+			writeErr(w, http.StatusBadRequest, errors.New("field "+k+" cannot be edited via /api/settings"))
+			return
+		}
 	}
 
-	if err := s.app.updateSettings(func(st *settings.Settings) {
+	// Merge incoming JSON fields inside updateSettings (holding a.setMu) to avoid TOCTOU lost updates.
+	var mergeErr error
+	err = s.app.updateSettings(func(st *settings.Settings) {
+		baseBytes, merr := json.Marshal(st)
+		if merr != nil {
+			mergeErr = merr
+			return
+		}
+		var merged map[string]json.RawMessage
+		if merr := json.Unmarshal(baseBytes, &merged); merr != nil {
+			mergeErr = merr
+			return
+		}
+		for k, v := range patch {
+			merged[k] = v
+		}
+		mergedBytes, merr := json.Marshal(merged)
+		if merr != nil {
+			mergeErr = merr
+			return
+		}
+		var next settings.Settings
+		if merr := json.Unmarshal(mergedBytes, &next); merr != nil {
+			mergeErr = merr
+			return
+		}
 		*st = next
-	}); err != nil {
+	})
+	if mergeErr != nil {
+		writeErr(w, http.StatusBadRequest, mergeErr)
+		return
+	}
+	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -113,7 +125,10 @@ func (s *webServer) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Password string `json:"password"`
 	}
-	_ = decodeJSON(r, &body)
+	if err := decodeJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 
 	tmpDir, err := os.MkdirTemp("", "bowel-web-export-*")
 	if err != nil {

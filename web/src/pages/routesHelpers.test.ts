@@ -1,6 +1,14 @@
 import { describe, it, expect } from 'vitest'
 import type { NodeView } from '../types/bowel'
-import { filterAndSortNodes, groupRegions, nodeDelayForRoute } from './routesHelpers'
+import {
+  buildStrategyPolicy,
+  DEFAULT_RULE_KIND,
+  filterAndSortNodes,
+  groupRegions,
+  isDownloadStrategy,
+  nodeDelayForRoute,
+  RULE_KINDS,
+} from './routesHelpers'
 
 const sampleNodes: NodeView[] = [
   {
@@ -82,5 +90,14 @@ describe('routesHelpers', () => {
       { code: 'HK', count: 1 },
       { code: 'US', count: 1 },
     ])
+  })
+
+  it('uses backend-compatible rule kinds and downloadEvery policy fields', () => {
+    expect(DEFAULT_RULE_KIND).toBe('suffix')
+    expect(RULE_KINDS.map((k) => k.value)).toEqual(['suffix', 'domain', 'keyword', 'ip'])
+    expect(isDownloadStrategy({ mode: 'auto', downloadEvery: 6 })).toBe(true)
+    expect(isDownloadStrategy({ mode: 'auto', downloadEvery: 0 })).toBe(false)
+    expect(buildStrategyPolicy('download', { mode: 'fixed' }).downloadEvery).toBe(6)
+    expect(buildStrategyPolicy('auto', { mode: 'auto', downloadEvery: 6 }).downloadEvery).toBe(0)
   })
 })

@@ -4,6 +4,7 @@ import { routeCssColor } from '../state/format'
 import { useBowel } from '../state/store'
 import { NodePicker } from '../components/NodePicker'
 import { RulesPanel } from '../components/RulesPanel'
+import { buildStrategyPolicy, isDownloadStrategy } from './routesHelpers'
 
 export const RoutesPage: React.FC = () => {
   const { snapshot, runAction, busy } = useBowel()
@@ -24,10 +25,10 @@ export const RoutesPage: React.FC = () => {
 
   const isFixed = (id: string) => id === 'default' || id === 'direct' || id === 'reject'
 
-  const currentStrategy = (mode?: string, byDownload?: boolean) => {
-    if (byDownload) return 'download'
-    if (mode === 'fixed') return 'fixed'
-    if (mode === 'order') return 'order'
+  const currentStrategy = (policy?: { mode?: string; downloadEvery?: number }) => {
+    if (isDownloadStrategy(policy)) return 'download'
+    if (policy?.mode === 'fixed') return 'fixed'
+    if (policy?.mode === 'order') return 'order'
     return 'auto'
   }
 
@@ -312,7 +313,7 @@ export const RoutesPage: React.FC = () => {
                         ['download', '下载最快'],
                       ] as const
                     ).map(([st, label]) => {
-                      const cur = currentStrategy(selected.policy?.mode, selected.policy?.byDownload)
+                      const cur = currentStrategy(selected.policy)
                       return (
                         <button
                           key={st}
@@ -320,11 +321,7 @@ export const RoutesPage: React.FC = () => {
                           className={cur === st ? 'pill-opt on' : 'pill-opt'}
                           disabled={busy}
                           onClick={() => {
-                            const nextPolicy = {
-                              ...selected.policy,
-                              mode: st === 'download' ? 'auto' : st,
-                              byDownload: st === 'download',
-                            }
+                            const nextPolicy = buildStrategyPolicy(st, selected.policy)
                             void runAction(() => api.setRoutePolicy(selected.id, nextPolicy), `策略已设为${label}`)
                           }}
                         >

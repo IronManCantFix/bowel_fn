@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { api } from '../api/client'
 import { useBowel } from '../state/store'
 import type { UserRule } from '../types/bowel'
+import { DEFAULT_RULE_KIND, RULE_KINDS } from '../pages/routesHelpers'
 
 export const RulesPanel: React.FC = () => {
   const { snapshot, runAction, busy } = useBowel()
@@ -9,7 +10,7 @@ export const RulesPanel: React.FC = () => {
   const rules = snapshot?.settings?.rules ?? []
   const ruleSets = snapshot?.ruleSets ?? {}
 
-  const [kind, setKind] = useState<UserRule['kind']>('domain-suffix')
+  const [kind, setKind] = useState<UserRule['kind']>(DEFAULT_RULE_KIND)
   const [value, setValue] = useState('')
   const [route, setRoute] = useState(routes[0]?.id || 'default')
   const [note, setNote] = useState('')
@@ -48,10 +49,11 @@ export const RulesPanel: React.FC = () => {
           style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}
         >
           <select className="select" value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="domain-suffix">域名后缀 (DOMAIN-SUFFIX)</option>
-            <option value="domain">精确域名 (DOMAIN)</option>
-            <option value="domain-keyword">域名关键字 (KEYWORD)</option>
-            <option value="ip">IP / CIDR</option>
+            {RULE_KINDS.map((k) => (
+              <option key={k.value} value={k.value}>
+                {k.label}
+              </option>
+            ))}
           </select>
           <input
             className="input"

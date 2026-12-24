@@ -100,8 +100,7 @@ export interface RoutePolicy {
   direct?: boolean
   follow?: boolean
   blockQuic?: boolean
-  byDownload?: boolean
-  downloadInterval?: number
+  downloadEvery?: number
   tolerance?: number
 }
 
@@ -270,7 +269,7 @@ export interface ImportedView {
 }
 
 export interface UserRule {
-  kind: 'domain' | 'domain-suffix' | 'domain-keyword' | 'ip' | 'app' | string
+  kind: 'suffix' | 'domain' | 'keyword' | 'ip' | 'app' | string
   value: string
   route: string
   note?: string
@@ -362,13 +361,15 @@ export interface EventItem {
 }
 
 export interface NoteItem {
-  at?: string
-  time?: string
-  kind?: string
-  text?: string
-  detail?: string
+  time: string
+  kind: 'fail' | 'switch' | 'node' | 'policy' | 'lock' | 'mode' | 'takeover' | 'provider' | string
   route?: string
-  failed?: boolean
+  name?: string
+  from?: string
+  on?: boolean
+  bad?: boolean
+  added?: number
+  removed?: number
 }
 
 export interface RouteTick {

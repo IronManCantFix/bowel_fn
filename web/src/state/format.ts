@@ -1,3 +1,5 @@
+import type { NoteItem } from '../types/bowel'
+
 export interface TrafficPoint {
   down: number
   up: number
@@ -68,4 +70,35 @@ export function delayTone(delay: number, tested: boolean): 'good' | 'warn' | 'er
   if (delay < 180) return 'good'
   if (delay < 350) return 'warn'
   return 'error'
+}
+
+export function isNoteBad(n: NoteItem): boolean {
+  return n.kind === 'fail' || Boolean(n.bad)
+}
+
+export function formatNoteText(n: NoteItem, routeName?: (id: string) => string): string {
+  const rt = n.route ? (routeName ? routeName(n.route) : n.route) : ''
+  switch (n.kind) {
+    case 'fail':
+      return `${n.from ? `${n.from} → ` : ''}${n.name || '目标'} 连接失败`
+    case 'switch':
+      return `${rt || '路由'} 自动切换：${n.from ? `${n.from} → ` : ''}${n.name || ''}${n.bad ? '（原节点不可用）' : ''}`
+    case 'node':
+      return `${rt || '路由'} 手动切换至 ${n.name || '—'}`
+    case 'policy':
+      return `${rt || '路由'} 策略已改为 ${n.name || '—'}`
+    case 'lock':
+      return `${rt || '路由'} ${n.on ? '已开启出口锁' : '已解除出口锁'}`
+    case 'mode': {
+      const m = n.name === 'global' ? '全局' : n.name === 'direct' ? '直连' : '规则'
+      return `代理模式切换为${m}`
+    }
+    case 'takeover':
+      return n.on ? `流量接管已开启（${n.name || 'TUN'}）` : '流量接管已关闭'
+    case 'provider':
+      if (n.bad) return `订阅「${n.name || ''}」更新失败：${n.from || '未知错误'}`
+      return `订阅「${n.name || ''}」已更新（+${n.added ?? 0} / -${n.removed ?? 0} 节点）`
+    default:
+      return n.name || n.route || n.kind || '状态变更'
+  }
 }

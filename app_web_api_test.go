@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/oboo/moho/internal/settings"
 )
 
 func doWebJSON(t *testing.T, h http.Handler, method, path string, payload any) *httptest.ResponseRecorder {
@@ -56,6 +58,25 @@ func TestWebDiagnosticsPort53Conflict(t *testing.T) {
 	}
 	if !diag.Port53Busy || diag.Port53Detail == "" {
 		t.Fatalf("expected port53Busy=true with detail, got %+v", diag)
+	}
+
+	// Even if gateway is wanted in settings, port 53 must still be reported busy when Bowel's own DNS is not serving.
+	if _, err := a.settings.Update(func(s *settings.Settings) {
+		s.Gateway = true
+		s.Tun = true
+		s.Paused = false
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec = doWebJSON(t, h, http.MethodGet, "/api/diagnostics", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("diagnostics gateway-wanted busy: status=%d", rec.Code)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &diag); err != nil {
+		t.Fatal(err)
+	}
+	if !diag.Port53Busy {
+		t.Fatalf("expected port53Busy=true when gateway wanted but DNS not actually up")
 	}
 
 	_ = pc.Close()
@@ -110,20 +131,14 @@ func TestWebCoreEndpoints(t *testing.T) {
 	}
 
 	rec = doWebJSON(t, h, http.MethodPost, "/api/lan", map[string]bool{"on": true})
-	if exists(bundledCore()) {
-		if rec.Code != http.StatusOK {
-			t.Fatalf("POST /api/lan true: %d %s", rec.Code, rec.Body.String())
-		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
-			t.Fatal(err)
-		}
-		if !snap.Takeover.Lan {
-			t.Fatalf("expected Takeover.Lan == true")
-		}
-	} else {
-		if !a.settings.Get().AllowLan {
-			t.Fatalf("expected AllowLan persisted even without bundled mihomo binary")
-		}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/lan true: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if !snap.Takeover.Lan {
+		t.Fatalf("expected Takeover.Lan == true")
 	}
 
 	rec = doWebJSON(t, h, http.MethodPost, "/api/gateway/device-route", map[string]string{"device": "unknown-tv", "route": "ai"})

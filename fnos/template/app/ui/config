@@ -6,7 +6,7 @@
       "type": "iframe",
       "gatewayPrefix": "/app/bowel",
       "gatewaySocket": "app.sock",
-      "url": "/app/bowel",
+      "url": "/app/bowel/",
       "allUsers": false
     }
   }

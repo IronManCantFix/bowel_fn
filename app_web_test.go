@@ -84,6 +84,14 @@ func TestWebPrefixAndAuth(t *testing.T) {
 		t.Fatalf("private IP without token under prefix: got %d, want 200", rec.Code)
 	}
 
+	req = httptest.NewRequest(http.MethodGet, "/app/bowel?tab=home", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
+	rec = httptest.NewRecorder()
+	hNoTok.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/app/bowel/?tab=home" {
+		t.Fatalf("GET /app/bowel redirect: got %d loc=%q, want 301 /app/bowel/?tab=home", rec.Code, rec.Header().Get("Location"))
+	}
+
 	// Case 2: Token configured -> private IP missing token gets 401; Bearer token gets 200 on both "/" and "/app/bowel/".
 	wsTok := newWebServer(a, webConfig{Token: "secret123", Prefix: "/app/bowel"})
 	hTok := wsTok.Handler()
@@ -144,6 +152,12 @@ func TestWebSocketHubAndIdlePolling(t *testing.T) {
 	defer srv.Close()
 
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/app/bowel/api/ws"
+	// Cross-origin WebSocket dial over TCP must be rejected (CSWSH protection).
+	if badConn, err := websocket.Dial(wsURL, "", "https://evil.example"); err == nil {
+		_ = badConn.Close()
+		t.Fatalf("expected cross-origin WebSocket dial to be rejected")
+	}
+
 	conn, err := websocket.Dial(wsURL, "", srv.URL)
 	if err != nil {
 		t.Fatalf("dial ws: %v", err)
@@ -217,6 +231,14 @@ func TestWebUnixSocketListener(t *testing.T) {
 		t.Fatalf("start unix socket: %v", err)
 	}
 
+	info, err := os.Stat(sockPath)
+	if err != nil {
+		t.Fatalf("stat socket: %v", err)
+	}
+	if info.Mode().Perm()&0o007 != 0 {
+		t.Fatalf("unix socket must not be world-accessible: mode %o", info.Mode().Perm())
+	}
+
 	client := &http.Client{
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -225,13 +247,31 @@ func TestWebUnixSocketListener(t *testing.T) {
 			},
 		},
 	}
-	resp, err := client.Get("http://unix/app/bowel/api/health")
+	req, err := http.NewRequest(http.MethodGet, "http://unix/app/bowel/api/health", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-User-Name", "fnadmin")
+	req.Header.Set("X-Is-Admin", "true")
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("unix GET: %v", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("unix GET status = %d, want 200", resp.StatusCode)
+	}
+	var hbody struct {
+		OK      bool   `json:"ok"`
+		User    string `json:"user"`
+		IsAdmin bool   `json:"isAdmin"`
+		ViaUnix bool   `json:"viaUnix"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&hbody); err != nil {
+		t.Fatal(err)
+	}
+	if !hbody.OK || hbody.User != "fnadmin" || !hbody.IsAdmin || !hbody.ViaUnix {
+		t.Fatalf("unix health headers not passed through: %+v", hbody)
 	}
 
 	ws.Stop()

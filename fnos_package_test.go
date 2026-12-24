@@ -73,7 +73,7 @@ func TestFnosTemplateValid(t *testing.T) {
 	if !ok {
 		t.Fatalf("ui/config missing .url[\"bowel.main\"]")
 	}
-	if entry.Type != "iframe" || entry.GatewayPrefix != "/app/bowel" || entry.GatewaySocket != "app.sock" {
+	if entry.Type != "iframe" || entry.GatewayPrefix != "/app/bowel" || entry.GatewaySocket != "app.sock" || entry.URL != "/app/bowel/" {
 		t.Fatalf("unexpected ui/config entry: %+v", entry)
 	}
 
@@ -88,6 +88,13 @@ func TestFnosTemplateValid(t *testing.T) {
 	}
 	if out, err := exec.Command("sh", "-n", cmdMain).CombinedOutput(); err != nil {
 		t.Fatalf("cmd/main sh -n failed: %v\n%s", err, out)
+	}
+	cmdMainBytes, err := os.ReadFile(cmdMain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(cmdMainBytes), "rotate_log") {
+		t.Fatalf("cmd/main missing rotate_log helper for NAS log rotation")
 	}
 
 	// 6. Icons exist and are valid PNGs with expected dimensions.

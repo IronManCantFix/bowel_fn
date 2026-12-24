@@ -68,13 +68,19 @@ func TestWebRoutesCRUDAndRules(t *testing.T) {
 		t.Fatalf("renamed route not found")
 	}
 
-	// Update policy.
+	// Update policy with downloadEvery (download speed selection).
 	rec = doWebJSON(t, h, http.MethodPost, "/api/routes/policy", map[string]any{
 		"route":  created.ID,
-		"policy": routes.Policy{Mode: routes.ModeAuto, Regions: []string{"JP"}},
+		"policy": routes.Policy{Mode: routes.ModeAuto, Regions: []string{"JP"}, DownloadEvery: 6},
 	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("update policy: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(snap.Routes, func(r RouteView) bool { return r.ID == created.ID && r.Policy.DownloadEvery == 6 }) {
+		t.Fatalf("expected DownloadEvery=6 persisted on route")
 	}
 
 	// Reorder route group.
@@ -83,8 +89,12 @@ func TestWebRoutesCRUDAndRules(t *testing.T) {
 		t.Fatalf("reorder route: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Add and remove user rule.
-	rule := routes.UserRule{Kind: routes.KindDomain, Value: "example.com", Route: "ai"}
+	// Add and remove user rule using suffix kind (and reject invalid "domain-suffix").
+	rec = doWebJSON(t, h, http.MethodPost, "/api/rules/add", routes.UserRule{Kind: "domain-suffix", Value: "example.com", Route: "ai"})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid rule kind domain-suffix: got %d, want 400", rec.Code)
+	}
+	rule := routes.UserRule{Kind: routes.KindSuffix, Value: "example.com", Route: "ai"}
 	rec = doWebJSON(t, h, http.MethodPost, "/api/rules/add", rule)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("add rule: %d %s", rec.Code, rec.Body.String())
@@ -96,8 +106,24 @@ func TestWebRoutesCRUDAndRules(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &ruleRes); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(ruleRes.Snapshot.Settings.Rules, func(r routes.UserRule) bool { return r.Value == "example.com" && r.Route == "ai" }) {
+	if !slices.ContainsFunc(ruleRes.Snapshot.Settings.Rules, func(r routes.UserRule) bool { return r.Value == "example.com" && r.Route == "ai" && r.Kind == routes.KindSuffix }) {
 		t.Fatalf("added rule missing from snapshot")
+	}
+
+	// Close all connections endpoint with all:true returns explicit all flag.
+	rec = doWebJSON(t, h, http.MethodPost, "/api/connections/close", map[string]any{"ids": []string{}, "all": true})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("close all connections: %d %s", rec.Code, rec.Body.String())
+	}
+	var closeRes struct {
+		Closed int  `json:"closed"`
+		All    bool `json:"all"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &closeRes); err != nil {
+		t.Fatal(err)
+	}
+	if !closeRes.All {
+		t.Fatalf("expected all=true in close response, got %+v", closeRes)
 	}
 
 	rec = doWebJSON(t, h, http.MethodPost, "/api/rules/remove", rule)

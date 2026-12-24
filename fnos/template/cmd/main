@@ -23,6 +23,15 @@ is_running() {
     return 1
 }
 
+rotate_log() {
+    if [ -f "$LOG_FILE" ]; then
+        SIZE="$(wc -c < "$LOG_FILE" 2>/dev/null || echo 0)"
+        if [ "$SIZE" -ge 5242880 ]; then
+            mv -f "$LOG_FILE" "${LOG_FILE}.1" 2>/dev/null || true
+        fi
+    fi
+}
+
 seed_geo() {
     mkdir -p "${PKG_VAR}/core"
     if [ -d "${APP_DEST}/geo" ]; then
@@ -39,6 +48,7 @@ start_app() {
         exit 0
     fi
     mkdir -p "$PKG_VAR"
+    rotate_log
     seed_geo
     rm -f "$SOCK_FILE"
 
@@ -47,6 +57,15 @@ start_app() {
     export MOHO_CORE="$CORE_BIN"
     export BOWEL_CONTAINER=1
     export BOWEL_WEB_SOCKET="$SOCK_FILE"
+    export BOWEL_WEB_SOCKET_MODE="${BOWEL_WEB_SOCKET_MODE:-0660}"
+    if [ -z "${BOWEL_WEB_SOCKET_GROUP:-}" ]; then
+        for grp in trim www-data nginx; do
+            if grep -q "^${grp}:" /etc/group 2>/dev/null; then
+                export BOWEL_WEB_SOCKET_GROUP="$grp"
+                break
+            fi
+        done
+    fi
     export BOWEL_WEB_HTTP="${BOWEL_WEB_HTTP:-:7898}"
     export BOWEL_WEB_PREFIX="${BOWEL_WEB_PREFIX:-/app/bowel}"
     export BOWEL_MCP_HTTP="${BOWEL_MCP_HTTP:-:7900}"

@@ -14,6 +14,7 @@ interface BowelContextValue {
   diagnostics: Diagnostics | null
   history: TrafficPoint[]
   connected: boolean
+  authStatus: 401 | 403 | null
   authRequired: boolean
   busy: boolean
   tab: PageTab
@@ -44,7 +45,8 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null)
   const [history, setHistory] = useState<TrafficPoint[]>([])
   const [connected, setConnected] = useState(false)
-  const [authRequired, setAuthRequired] = useState(false)
+  const [authStatus, setAuthStatus] = useState<401 | 403 | null>(null)
+  const [authNonce, setAuthNonce] = useState(0)
   const [busy, setBusy] = useState(false)
   const [tab, setTab] = useState<PageTab>('home')
   const [localTheme, setLocalTheme] = useState<'light' | 'dark' | null>(null)
@@ -71,11 +73,13 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const [snap, diag] = await Promise.all([api.getSnapshot(), api.getDiagnostics()])
       setSnapshot(snap)
       setDiagnostics(diag)
-      setAuthRequired(false)
+      setAuthStatus(null)
+      return true
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-        setAuthRequired(true)
+        setAuthStatus(err.status)
       }
+      return false
     }
   }, [])
 
@@ -85,8 +89,7 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let ws: WebSocket | null = null
     let retryMs = 1000
     let timer: number | undefined
-
-    void refresh()
+    let diagTimer: number | undefined
 
     const connect = () => {
       if (closed) return
@@ -98,7 +101,7 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       ws.onopen = () => {
         setConnected(true)
-        setAuthRequired(false)
+        setAuthStatus(null)
         retryMs = 1000
       }
       ws.onmessage = (ev) => {
@@ -127,12 +130,15 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }
 
-    connect()
-    const diagTimer = window.setInterval(() => {
-      if (!closed) {
-        api.getDiagnostics().then(setDiagnostics).catch(() => {})
-      }
-    }, 15000)
+    void refresh().then((ok) => {
+      if (closed || !ok) return
+      connect()
+      diagTimer = window.setInterval(() => {
+        if (!closed) {
+          api.getDiagnostics().then(setDiagnostics).catch(() => {})
+        }
+      }, 15000)
+    })
 
     return () => {
       closed = true
@@ -140,19 +146,21 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       window.clearInterval(diagTimer)
       ws?.close()
     }
-  }, [refresh, authRequired])
+  }, [refresh, authNonce])
 
   const submitToken = useCallback(
     async (token: string) => {
+      const prev = getStoredToken()
       setStoredToken(token.trim())
       try {
         const [snap, diag] = await Promise.all([api.getSnapshot(), api.getDiagnostics()])
         setSnapshot(snap)
         setDiagnostics(diag)
-        setAuthRequired(false)
+        setAuthStatus(null)
+        setAuthNonce((n) => n + 1)
         notify('验证成功')
       } catch (err) {
-        setStoredToken(getStoredToken())
+        setStoredToken(prev)
         notify(err instanceof Error ? err.message : '验证失败', true)
       }
     },
@@ -195,7 +203,8 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     diagnostics,
     history,
     connected,
-    authRequired,
+    authStatus,
+    authRequired: authStatus !== null,
     busy,
     tab,
     setTab,
@@ -205,7 +214,9 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     notify,
     submitToken,
     runAction,
-    refresh,
+    refresh: async () => {
+      await refresh()
+    },
   }
 
   return <BowelContext.Provider value={value}>{children}</BowelContext.Provider>

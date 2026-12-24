@@ -43,9 +43,12 @@ func collectDiagnostics(a *App, cfg webConfig) Diagnostics {
 		Arch:      runtime.GOARCH,
 		OS:        runtime.GOOS,
 	}
-	// If Bowel's gateway is already actively running and answering DNS, port 53 belongs to Bowel.
+	// Only skip port 53 conflict check when Bowel's own gateway DNS is actively measured answering.
 	s := a.settings.Get()
-	if a.gatewayOn(s) && port53ProbeAddr == ":53" {
+	a.mu.Lock()
+	gwDNSUp := a.gwProbe.dns
+	a.mu.Unlock()
+	if a.gatewayOn(s) && gwDNSUp && port53ProbeAddr == ":53" {
 		d.Port53Busy = false
 		return d
 	}
@@ -104,7 +107,7 @@ func detectPort53Holder() string {
 	if ss, err := exec.LookPath("ss"); err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		defer cancel()
-		out, err := nowindow.CommandContext(ctx, ss, "-H", "-ulnp", "sport = :53").Output()
+		out, err := nowindow.CommandContext(ctx, ss, "-H", "-tulnp", "sport = :53").Output()
 		if err == nil {
 			line := strings.TrimSpace(string(out))
 			if line != "" {

@@ -127,7 +127,7 @@ export const ActivityPage: React.FC = () => {
                 className="btn sm danger"
                 disabled={busy}
                 onClick={() =>
-                  void runAction(() => api.closeConnections([]), '已关闭全部连接').then(() =>
+                  void runAction(() => api.closeConnections([], true), '已关闭全部连接').then(() =>
                     api.getConnections().then(setConns).catch(() => {}),
                   )
                 }
@@ -282,7 +282,7 @@ export const ActivityPage: React.FC = () => {
                                       disabled={busy}
                                       onClick={() =>
                                         void runAction(
-                                          () => api.addRule({ kind: 'domain-suffix', value: c.host, route: r.id }),
+                                          () => api.addRule({ kind: 'suffix', value: c.host, route: r.id }),
                                           `已添加规则：${c.host} → ${r.name}`,
                                         )
                                       }

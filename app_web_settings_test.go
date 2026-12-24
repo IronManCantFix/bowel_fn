@@ -44,6 +44,18 @@ func TestWebSettingsValidationPreservesDisk(t *testing.T) {
 		t.Fatalf("invalid CIDR: got %d, want 400 (body: %s)", rec.Code, rec.Body.String())
 	}
 
+	// 3b. Internal read-only key "nearby" must not be overwritable via POST /api/settings.
+	origNearbyID := a.settings.Get().Nearby.ID
+	rec = doWebJSON(t, h, http.MethodPost, "/api/settings", map[string]any{
+		"nearby": map[string]any{"id": "hijacked-id"},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("internal key nearby patch: got %d, want 400", rec.Code)
+	}
+	if a.settings.Get().Nearby.ID != origNearbyID {
+		t.Fatalf("nearby.id was mutated")
+	}
+
 	afterBadDisk, _ := os.ReadFile(settingsFile)
 	if !bytes.Equal(beforeDisk, afterBadDisk) {
 		t.Fatalf("settings.json changed after invalid patches")
@@ -124,16 +136,34 @@ func TestWebBackupExportAndInvalidImport(t *testing.T) {
 		t.Fatalf("expected non-empty backup bytes")
 	}
 
-	// Corrupted bytes -> 400.
+	// Malformed JSON on backup export must return 400 rather than silently exporting unencrypted.
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/backup/export", bytes.NewBufferString("{bad-json"))
+	reqBad.RemoteAddr = "127.0.0.1:54321"
+	reqBad.Header.Set("Content-Type", "application/json")
+	recBad := httptest.NewRecorder()
+	h.ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("malformed export JSON: got %d, want 400", recBad.Code)
+	}
+
+	settingsFile := filepath.Join(a.dataDir, "settings.json")
+	beforeImportDisk, _ := os.ReadFile(settingsFile)
+
+	// Corrupted bytes -> 400 and disk unchanged.
 	rec = doBackupUpload(t, h, []byte("not-a-valid-backup"), "pass", "replace")
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("corrupted backup import: got %d, want 400", rec.Code)
 	}
 
-	// Wrong password -> 400.
+	// Wrong password -> 400 and disk unchanged.
 	rec = doBackupUpload(t, h, exported, "wrong-password", "replace")
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("wrong password backup import: got %d, want 400", rec.Code)
+	}
+
+	afterFailedImportDisk, _ := os.ReadFile(settingsFile)
+	if !bytes.Equal(beforeImportDisk, afterFailedImportDisk) {
+		t.Fatalf("settings.json changed after failed backup imports")
 	}
 
 	// Valid password import.

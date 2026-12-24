@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import { api } from '../api/client'
-import { delayTone, formatRate, routeCssColor } from '../state/format'
+import { delayTone, formatNoteText, formatRate, isNoteBad, routeCssColor } from '../state/format'
 import { useBowel } from '../state/store'
 import type { RouteView } from '../types/bowel'
 import { FlagIcon } from '../components/FlagIcon'
@@ -311,8 +311,8 @@ export const HomePage: React.FC = () => {
           <div style={{ display: 'grid', gap: 6 }}>
             {notes.slice(0, 8).map((n, i) => (
               <div key={`n-${i}`} className="event-line">
-                <span className={n.failed ? 'badge error' : 'badge'}>{n.kind || '事件'}</span>
-                <span>{n.text || n.detail}</span>
+                <span className={isNoteBad(n) ? 'badge error' : 'badge'}>{n.kind || '事件'}</span>
+                <span>{formatNoteText(n, (id) => routes.find((r) => r.id === id)?.name || id)}</span>
               </div>
             ))}
             {events.slice(0, 8).map((ev, i) => (

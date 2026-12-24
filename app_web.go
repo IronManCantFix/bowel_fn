@@ -12,9 +12,12 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
+	"os/user"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,18 +26,23 @@ import (
 )
 
 const (
-	webHTTPEnv        = "BOWEL_WEB_HTTP"
-	webSocketEnv      = "BOWEL_WEB_SOCKET"
-	webTokenEnv       = "BOWEL_WEB_TOKEN"
-	webPrefixEnv      = "BOWEL_WEB_PREFIX"
-	webAllowNonLANEnv = "BOWEL_WEB_ALLOW_NON_LAN"
-	defaultWebPrefix  = "/app/bowel"
-	maxJSONBodyBytes  = 1 << 20 // 1 MiB
+	webHTTPEnv         = "BOWEL_WEB_HTTP"
+	webSocketEnv       = "BOWEL_WEB_SOCKET"
+	webSocketModeEnv   = "BOWEL_WEB_SOCKET_MODE"
+	webSocketGroupEnv  = "BOWEL_WEB_SOCKET_GROUP"
+	webTokenEnv        = "BOWEL_WEB_TOKEN"
+	webPrefixEnv       = "BOWEL_WEB_PREFIX"
+	webAllowNonLANEnv  = "BOWEL_WEB_ALLOW_NON_LAN"
+	defaultWebPrefix   = "/app/bowel"
+	defaultSocketMode  = os.FileMode(0o660)
+	maxJSONBodyBytes   = 1 << 20 // 1 MiB
 )
 
 type webConfig struct {
 	HTTPAddr    string
 	SocketPath  string
+	SocketMode  os.FileMode
+	SocketGroup string
 	Token       string
 	Prefix      string
 	AllowNonLAN bool
@@ -53,10 +61,18 @@ func webConfigFromEnv(getenv func(string) string) webConfig {
 	if httpAddr != "" && !strings.Contains(httpAddr, ":") {
 		httpAddr = ":" + httpAddr
 	}
+	sockMode := defaultSocketMode
+	if raw := strings.TrimSpace(getenv(webSocketModeEnv)); raw != "" {
+		if parsed, err := strconv.ParseUint(raw, 8, 32); err == nil && parsed > 0 && parsed <= 0o777 {
+			sockMode = os.FileMode(parsed)
+		}
+	}
 	allowNonLAN, _ := envBool(getenv(webAllowNonLANEnv))
 	return webConfig{
 		HTTPAddr:    httpAddr,
 		SocketPath:  strings.TrimSpace(getenv(webSocketEnv)),
+		SocketMode:  sockMode,
+		SocketGroup: strings.TrimSpace(getenv(webSocketGroupEnv)),
 		Token:       strings.TrimSpace(getenv(webTokenEnv)),
 		Prefix:      prefix,
 		AllowNonLAN: allowNonLAN,
@@ -174,7 +190,7 @@ func (s *webServer) Handler() http.Handler {
 func (s *webServer) registerAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.Handle("/api/ws", websocket.Server{
-		Handshake: func(*websocket.Config, *http.Request) error { return nil },
+		Handshake: checkWSOrigin,
 		Handler:   s.handleWS,
 	})
 	s.registerCoreAPI(mux)
@@ -245,11 +261,37 @@ func (s *webServer) handleWS(conn *websocket.Conn) {
 	}
 }
 
+func checkWSOrigin(_ *websocket.Config, r *http.Request) error {
+	if fromUnixSocket(r.Context()) {
+		return nil
+	}
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return nil
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return errors.New("invalid websocket origin")
+	}
+	if !strings.EqualFold(u.Host, r.Host) {
+		return fmt.Errorf("cross-origin websocket rejected: %s != %s", u.Host, r.Host)
+	}
+	return nil
+}
+
 func (s *webServer) stripPrefix(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		if s.cfg.Prefix != "" && s.cfg.Prefix != "/" {
 			if p == s.cfg.Prefix {
+				if r.Method == http.MethodGet || r.Method == http.MethodHead {
+					target := s.cfg.Prefix + "/"
+					if r.URL.RawQuery != "" {
+						target += "?" + r.URL.RawQuery
+					}
+					http.Redirect(w, r, target, http.StatusMovedPermanently)
+					return
+				}
 				r2 := r.Clone(r.Context())
 				r2.URL.Path = "/"
 				next.ServeHTTP(w, r2)
@@ -383,8 +425,19 @@ func (s *webServer) Start() error {
 		if err != nil {
 			return fmt.Errorf("web unix socket listen %s: %w", s.cfg.SocketPath, err)
 		}
-		// Allow fnOS gateway user to connect to app.sock.
-		_ = os.Chmod(s.cfg.SocketPath, 0o666)
+		// Restrict socket permissions (default 0660, never world-accessible unless explicitly configured).
+		mode := s.cfg.SocketMode
+		if mode == 0 {
+			mode = defaultSocketMode
+		}
+		if s.cfg.SocketGroup != "" {
+			if grp, err := user.LookupGroup(s.cfg.SocketGroup); err == nil {
+				if gid, err := strconv.Atoi(grp.Gid); err == nil {
+					_ = os.Chown(s.cfg.SocketPath, -1, gid)
+				}
+			}
+		}
+		_ = os.Chmod(s.cfg.SocketPath, mode)
 		srv := &http.Server{
 			Handler:           h,
 			ReadHeaderTimeout: 10 * time.Second,

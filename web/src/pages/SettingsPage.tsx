@@ -31,15 +31,18 @@ export const SettingsPage: React.FC = () => {
   const [importMode, setImportMode] = useState<'replace' | 'merge'>('replace')
   const [importFile, setImportFile] = useState<File | null>(null)
 
+  const lanIPsKey = (st?.lanAllowedIps ?? []).join('\n')
+  const bypassKey = (st?.bypass ?? []).join('\n')
+
   useEffect(() => {
     if (!st) return
     setMixedPort(String(st.mixedPort))
-    setLanIPs((st.lanAllowedIps ?? []).join('\n'))
-    setBypass((st.bypass ?? []).join('\n'))
+    setLanIPs(lanIPsKey)
+    setBypass(bypassKey)
     setTestUrl(st.testUrl || '')
     setLogLevel(st.logLevel || 'warning')
     setTunStack(st.tunStack || 'system')
-  }, [st?.mixedPort, st?.testUrl, st?.logLevel, st?.tunStack])
+  }, [st?.mixedPort, lanIPsKey, bypassKey, st?.testUrl, st?.logLevel, st?.tunStack])
 
   useEffect(() => {
     api.getMCP().then(setMcpInfo).catch(() => {})

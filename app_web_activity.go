@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"time"
@@ -24,16 +25,35 @@ func (s *webServer) handleConnections(w http.ResponseWriter, _ *http.Request) {
 func (s *webServer) handleConnectionsClose(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		IDs []string `json:"ids"`
+		All bool     `json:"all"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if body.All || len(body.IDs) == 0 {
+		active := 0
+		for _, c := range s.app.connections() {
+			if c.Status == "active" {
+				active++
+			}
+		}
+		if c, err := s.app.core.Client(); err == nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			defer cancel()
+			if err := c.CloseAllConnections(ctx); err != nil {
+				writeErr(w, http.StatusInternalServerError, err)
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"closed": active, "all": true})
 		return
 	}
 	if err := s.app.closeConns(body.IDs); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"closed": len(body.IDs)})
+	writeJSON(w, http.StatusOK, map[string]any{"closed": len(body.IDs), "all": false})
 }
 
 func (s *webServer) handleLogs(w http.ResponseWriter, r *http.Request) {
