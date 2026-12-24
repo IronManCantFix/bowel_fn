@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { formatBytes, formatRate, routeCssColor } from '../state/format'
-import { useBowel } from '../state/store'
+import { useBowelActions, useBowelSnapshot } from '../state/store'
 import type { Conn, LogLine } from '../types/bowel'
 import { filterConnections, foldConsecutiveLogs, formatConnOrigin } from './activityHelpers'
 
 export const ActivityPage: React.FC = () => {
-  const { snapshot, runAction, busy } = useBowel()
+  const { snapshot } = useBowelSnapshot()
+  const { runAction, busy } = useBowelActions()
   const routes = snapshot?.routes ?? []
   const devices = snapshot?.devices ?? []
 
@@ -27,6 +28,7 @@ export const ActivityPage: React.FC = () => {
   useEffect(() => {
     if (subTab !== 'conns' || paused) return
     let alive = true
+    let timer: number | undefined
     const load = () => {
       api
         .getConnections()
@@ -34,12 +36,16 @@ export const ActivityPage: React.FC = () => {
           if (alive) setConns(list)
         })
         .catch(() => {})
+        .finally(() => {
+          // The next reading waits for this one: two requests at once would
+          // let an older answer overwrite a newer one.
+          if (alive) timer = window.setTimeout(load, 1200)
+        })
     }
     load()
-    const id = window.setInterval(load, 1200)
     return () => {
       alive = false
-      window.clearInterval(id)
+      window.clearTimeout(timer)
     }
   }, [subTab, paused])
 
@@ -47,24 +53,32 @@ export const ActivityPage: React.FC = () => {
   useEffect(() => {
     if (subTab !== 'logs' || paused) return
     let alive = true
+    let timer: number | undefined
     const load = () => {
       api
         .getLogs(lastSeqRef.current)
         .then((incoming) => {
           if (!alive || incoming.length === 0) return
-          lastSeqRef.current = incoming[incoming.length - 1].seq
           setLogs((prev) => {
-            const next = [...prev, ...incoming]
+            // Lines are kept by their number, so that a line that arrives
+            // twice, or out of order, is only counted once.
+            const seen = new Map(prev.map((l) => [l.seq, l]))
+            for (const line of incoming) seen.set(line.seq, line)
+            const next = [...seen.values()].sort((a, b) => a.seq - b.seq)
             return next.length > 500 ? next.slice(next.length - 500) : next
           })
+          // The cursor only ever goes forward.
+          lastSeqRef.current = Math.max(lastSeqRef.current, incoming[incoming.length - 1].seq)
         })
         .catch(() => {})
+        .finally(() => {
+          if (alive) timer = window.setTimeout(load, 1500)
+        })
     }
     load()
-    const id = window.setInterval(load, 1500)
     return () => {
       alive = false
-      window.clearInterval(id)
+      window.clearTimeout(timer)
     }
   }, [subTab, paused])
 
@@ -183,18 +197,29 @@ export const ActivityPage: React.FC = () => {
             <input
               className="input"
               style={{ flex: '1 1 220px' }}
+              aria-label="搜索连接"
               placeholder="搜索域名、IP、进程名、来源设备、节点或规则…"
               value={connQuery}
               onChange={(e) => setConnQuery(e.target.value)}
             />
-            <select className="select" value={connStatus} onChange={(e) => setConnStatus(e.target.value)}>
+            <select
+              className="select"
+              aria-label="按状态筛选"
+              value={connStatus}
+              onChange={(e) => setConnStatus(e.target.value)}
+            >
               <option value="">全部状态</option>
               <option value="active">活跃中</option>
               <option value="failed">失败</option>
               <option value="blocked">已拦截</option>
               <option value="closed">已结束</option>
             </select>
-            <select className="select" value={connRoute} onChange={(e) => setConnRoute(e.target.value)}>
+            <select
+              className="select"
+              aria-label="按路由筛选"
+              value={connRoute}
+              onChange={(e) => setConnRoute(e.target.value)}
+            >
               <option value="">全部路由</option>
               {routes.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -229,7 +254,15 @@ export const ActivityPage: React.FC = () => {
                       <React.Fragment key={c.id}>
                         <tr
                           style={{ cursor: 'pointer' }}
+                          tabIndex={0}
+                          aria-expanded={isOpen}
                           onClick={() => setExpandedId(isOpen ? null : c.id)}
+                          onKeyDown={(e) => {
+                            if (e.key !== 'Enter' && e.key !== ' ') return
+                            if (e.target !== e.currentTarget) return
+                            e.preventDefault()
+                            setExpandedId(isOpen ? null : c.id)
+                          }}
                         >
                           <td>
                             <div className="mono" style={{ fontWeight: 600 }}>
@@ -357,11 +390,17 @@ export const ActivityPage: React.FC = () => {
             <input
               className="input"
               style={{ flex: '1 1 220px' }}
+              aria-label="过滤日志"
               placeholder="过滤日志关键字…"
               value={logQuery}
               onChange={(e) => setLogQuery(e.target.value)}
             />
-            <select className="select" value={logLevel} onChange={(e) => setLogLevel(e.target.value)}>
+            <select
+              className="select"
+              aria-label="按级别筛选日志"
+              value={logLevel}
+              onChange={(e) => setLogLevel(e.target.value)}
+            >
               <option value="">全部级别</option>
               <option value="error">error</option>
               <option value="warning">warning</option>
@@ -466,6 +505,7 @@ export const ActivityPage: React.FC = () => {
                         <td>
                           <select
                             className="select"
+                            aria-label={`${d.name || d.ip} 的分流策略`}
                             value={curVal}
                             disabled={busy}
                             onChange={(e) =>

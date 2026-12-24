@@ -1,5 +1,5 @@
 import React from 'react'
-import { useBowel } from '../state/store'
+import { useBowelActions, useBowelSnapshot, useBowelTick } from '../state/store'
 import type { PageTab, State } from '../types/bowel'
 
 const TABS: { id: PageTab; label: string }[] = [
@@ -25,7 +25,9 @@ function stateLabel(state: State | undefined, short?: string): string {
 }
 
 export const Titlebar: React.FC<{ onOpenIssues: () => void }> = ({ onOpenIssues }) => {
-  const { snapshot, diagnostics, updateInfo, connected, tab, setTab, theme, toggleTheme } = useBowel()
+  const { snapshot, diagnostics, updateInfo } = useBowelSnapshot()
+  const { connected } = useBowelTick()
+  const { tab, setTab, theme, toggleTheme } = useBowelActions()
   const state = snapshot?.state ?? 'off'
   const issueShort = snapshot?.issue?.short
   const hasProviderWarn = snapshot?.providers?.some((p) => p.warn || p.error)

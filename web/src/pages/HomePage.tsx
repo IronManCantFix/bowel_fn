@@ -2,15 +2,18 @@ import React, { useMemo, useState } from 'react'
 import { api } from '../api/client'
 import { copyText } from '../state/clipboard'
 import { delayTone, formatNoteText, formatRate, isNoteBad, routeCssColor } from '../state/format'
-import { useBowel } from '../state/store'
+import { useBowelActions, useBowelSnapshot, useBowelTick } from '../state/store'
 import type { RouteView } from '../types/bowel'
 import { FlagIcon } from '../components/FlagIcon'
+import { Modal } from '../components/Modal'
 import { NodePicker } from '../components/NodePicker'
 import { TrafficChart } from '../components/TrafficChart'
 import { nodeDelayForRoute } from './routesHelpers'
 
 export const HomePage: React.FC = () => {
-  const { snapshot, tick, diagnostics, history, runAction, busy, notify, setTab } = useBowel()
+  const { snapshot, diagnostics } = useBowelSnapshot()
+  const { tick, history } = useBowelTick()
+  const { runAction, busy, notify, setTab } = useBowelActions()
   const [quickRoute, setQuickRoute] = useState<RouteView | null>(null)
 
   const routes = snapshot?.routes ?? []
@@ -182,6 +185,8 @@ export const HomePage: React.FC = () => {
                   className={tk?.lan ? 'switch on' : 'switch'}
                   disabled={busy}
                   aria-label="局域网代理开关"
+                  role="switch"
+                  aria-checked={!!tk?.lan}
                   onClick={() => void runAction(() => api.setLan(!tk?.lan), tk?.lan ? '已关闭局域网代理' : '已开启局域网代理')}
                 />
               </div>
@@ -201,6 +206,8 @@ export const HomePage: React.FC = () => {
                 className={tk?.tun?.wanted ? 'switch on' : 'switch'}
                 disabled={busy}
                 aria-label="TUN 开关"
+                role="switch"
+                aria-checked={!!tk?.tun?.wanted}
                 onClick={() => void runAction(() => api.setTun(!tk?.tun?.wanted), !tk?.tun?.wanted ? '已开启 TUN' : '已关闭 TUN')}
               />
             </div>
@@ -217,12 +224,14 @@ export const HomePage: React.FC = () => {
                     : tk?.gateway?.detail || '开启后局域网设备可将网关与 DNS 指向本机'}
                 </div>
               </div>
-              <button
-                type="button"
-                className={tk?.gateway?.wanted ? 'switch on' : 'switch'}
-                disabled={busy}
-                aria-label="旁路由网关开关"
-                onClick={() =>
+                <button
+                  type="button"
+                  className={tk?.gateway?.wanted ? 'switch on' : 'switch'}
+                  disabled={busy}
+                  aria-label="旁路由网关开关"
+                  role="switch"
+                  aria-checked={!!tk?.gateway?.wanted}
+                  onClick={() =>
                   void runAction(
                     () => api.setGateway(!tk?.gateway?.wanted),
                     !tk?.gateway?.wanted ? '已开启旁路由网关' : '已关闭旁路由网关',
@@ -326,8 +335,13 @@ export const HomePage: React.FC = () => {
 
       {/* Quick Node Picker Modal */}
       {quickRoute && (
-        <div className="backdrop" onClick={() => setQuickRoute(null)}>
-          <div className="modal" style={{ width: 'min(760px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+        <Modal
+          open
+          onClose={() => setQuickRoute(null)}
+          title={`切换「${quickRoute.name}」出口节点`}
+          width="min(760px, 100%)"
+        >
+          <div>
             <div className="modal-head">
               <h3 className="modal-title">切换「{quickRoute.name}」出口节点</h3>
               <button type="button" className="btn sm" onClick={() => setQuickRoute(null)}>
@@ -336,7 +350,7 @@ export const HomePage: React.FC = () => {
             </div>
             <NodePicker route={quickRoute} onSelectDone={() => setQuickRoute(null)} />
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   )

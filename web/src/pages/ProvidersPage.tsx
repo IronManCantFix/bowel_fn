@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
 import { api } from '../api/client'
 import { formatBytes } from '../state/format'
-import { useBowel } from '../state/store'
+import { useBowelActions, useBowelSnapshot } from '../state/store'
+import { Modal } from '../components/Modal'
 
 function formatExpire(ts: number): string {
   if (!ts) return '长期有效'
@@ -10,7 +11,8 @@ function formatExpire(ts: number): string {
 }
 
 export const ProvidersPage: React.FC = () => {
-  const { snapshot, runAction, busy, notify, refresh } = useBowel()
+  const { snapshot } = useBowelSnapshot()
+  const { runAction, busy, notify, refresh } = useBowelActions()
   const providers = snapshot?.providers ?? []
 
   const [addOpen, setAddOpen] = useState(false)
@@ -91,6 +93,8 @@ export const ProvidersPage: React.FC = () => {
                       className={p.enabled ? 'switch on' : 'switch'}
                       disabled={busy}
                       aria-label={`启用 ${p.name}`}
+                      role="switch"
+                      aria-checked={!!p.enabled}
                       onClick={() =>
                         void runAction(
                           () => api.toggleProvider(p.id, !p.enabled),
@@ -117,6 +121,7 @@ export const ProvidersPage: React.FC = () => {
                       <select
                         className="select"
                         style={{ height: 28, fontSize: 12 }}
+                        aria-label={`${p.name} 的自动更新周期`}
                         value={p.autoUpdateMinutes}
                         disabled={busy}
                         onChange={(e) =>
@@ -231,8 +236,8 @@ export const ProvidersPage: React.FC = () => {
 
       {/* Add Provider Modal */}
       {addOpen && (
-        <div className="backdrop" onClick={() => setAddOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <Modal open onClose={() => setAddOpen(false)} title="添加订阅或配置文件">
+          <div>
             <div className="modal-head">
               <h3 className="modal-title">添加订阅或配置文件</h3>
               <button type="button" className="btn sm" onClick={() => setAddOpen(false)}>
@@ -262,6 +267,7 @@ export const ProvidersPage: React.FC = () => {
                 <>
                   <input
                     className="input"
+                    aria-label="订阅名称"
                     placeholder="订阅名称（可选，留空自动识别）"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
@@ -269,6 +275,7 @@ export const ProvidersPage: React.FC = () => {
                   <textarea
                     className="textarea mono"
                     rows={4}
+                    aria-label="订阅地址或节点链接"
                     placeholder="粘贴 https:// 订阅地址，或 ss:// vless:// trojan:// hysteria2:// 节点链接"
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
@@ -280,6 +287,7 @@ export const ProvidersPage: React.FC = () => {
                   <input
                     type="file"
                     accept=".yaml,.yml,.txt"
+                    aria-label="选择配置文件"
                     onChange={(e) => {
                       const f = e.target.files?.[0]
                       if (!f) return
@@ -292,6 +300,7 @@ export const ProvidersPage: React.FC = () => {
                   <textarea
                     className="textarea mono"
                     rows={6}
+                    aria-label="配置文件内容"
                     placeholder="或直接粘贴 Clash / mihomo YAML 配置内容"
                     value={fileContent}
                     onChange={(e) => setFileContent(e.target.value)}
@@ -309,7 +318,7 @@ export const ProvidersPage: React.FC = () => {
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   )

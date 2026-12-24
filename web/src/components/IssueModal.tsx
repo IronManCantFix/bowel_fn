@@ -1,5 +1,6 @@
 import React from 'react'
-import { useBowel } from '../state/store'
+import { useBowelActions, useBowelSnapshot } from '../state/store'
+import { Modal } from './Modal'
 
 export interface IssueModalProps {
   open: boolean
@@ -18,8 +19,8 @@ export const IssueModal: React.FC<IssueModalProps> = ({
   hasDismissed,
   onRestoreDismissed,
 }) => {
-  const { snapshot, diagnostics, setTab } = useBowel()
-  if (!open) return null
+  const { snapshot, diagnostics } = useBowelSnapshot()
+  const { setTab } = useBowelActions()
 
   const issues = [
     ...(snapshot?.issue ? [snapshot.issue] : []),
@@ -27,8 +28,8 @@ export const IssueModal: React.FC<IssueModalProps> = ({
   ]
 
   return (
-    <div className="backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+    <Modal open={open} onClose={onClose} title="运行状态与 NAS 诊断">
+      <div>
         <div className="modal-head">
           <h3 className="modal-title">运行状态与 NAS 诊断</h3>
           <button type="button" className="btn sm" onClick={onClose}>
@@ -137,6 +138,6 @@ export const IssueModal: React.FC<IssueModalProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </Modal>
   )
 }

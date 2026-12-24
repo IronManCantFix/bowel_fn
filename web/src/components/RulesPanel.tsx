@@ -1,11 +1,12 @@
 import React, { useState } from 'react'
 import { api } from '../api/client'
-import { useBowel } from '../state/store'
+import { useBowelActions, useBowelSnapshot } from '../state/store'
 import type { UserRule } from '../types/bowel'
 import { DEFAULT_RULE_KIND, RULE_KINDS } from '../pages/routesHelpers'
 
 export const RulesPanel: React.FC = () => {
-  const { snapshot, runAction, busy } = useBowel()
+  const { snapshot } = useBowelSnapshot()
+  const { runAction, busy } = useBowelActions()
   const routes = snapshot?.routes ?? []
   const rules = snapshot?.settings?.rules ?? []
   const ruleSets = snapshot?.ruleSets ?? {}
@@ -48,7 +49,12 @@ export const RulesPanel: React.FC = () => {
           }}
           style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}
         >
-          <select className="select" value={kind} onChange={(e) => setKind(e.target.value)}>
+          <select
+            className="select"
+            aria-label="规则类型"
+            value={kind}
+            onChange={(e) => setKind(e.target.value)}
+          >
             {RULE_KINDS.map((k) => (
               <option key={k.value} value={k.value}>
                 {k.label}
@@ -58,11 +64,17 @@ export const RulesPanel: React.FC = () => {
           <input
             className="input"
             style={{ flex: '1 1 200px' }}
+            aria-label="规则匹配值"
             placeholder="例如 openai.com 或 10.0.0.0/8"
             value={value}
             onChange={(e) => setValue(e.target.value)}
           />
-          <select className="select" value={route} onChange={(e) => setRoute(e.target.value)}>
+          <select
+            className="select"
+            aria-label="规则目标路由"
+            value={route}
+            onChange={(e) => setRoute(e.target.value)}
+          >
             {routes.map((r) => (
               <option key={r.id} value={r.id}>
                 → {r.name}
@@ -72,6 +84,7 @@ export const RulesPanel: React.FC = () => {
           <input
             className="input"
             style={{ width: 140 }}
+            aria-label="规则备注"
             placeholder="备注（可选）"
             value={note}
             onChange={(e) => setNote(e.target.value)}
@@ -147,11 +160,17 @@ export const RulesPanel: React.FC = () => {
           <input
             className="input"
             style={{ flex: '1 1 260px' }}
+            aria-label="规则集地址"
             placeholder="https://... (.yaml / .mrs / .list)"
             value={rsSource}
             onChange={(e) => setRsSource(e.target.value)}
           />
-          <select className="select" value={rsGroup} onChange={(e) => setRsGroup(e.target.value)}>
+          <select
+            className="select"
+            aria-label="规则集挂载的路由组"
+            value={rsGroup}
+            onChange={(e) => setRsGroup(e.target.value)}
+          >
             {routes.map((r) => (
               <option key={r.id} value={r.id}>
                 → {r.name}

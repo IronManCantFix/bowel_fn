@@ -1,13 +1,14 @@
 import React, { useMemo, useState } from 'react'
 import { api } from '../api/client'
 import { routeCssColor } from '../state/format'
-import { useBowel } from '../state/store'
+import { useBowelActions, useBowelSnapshot } from '../state/store'
 import { NodePicker } from '../components/NodePicker'
 import { RulesPanel } from '../components/RulesPanel'
 import { buildStrategyPolicy, isDownloadStrategy } from './routesHelpers'
 
 export const RoutesPage: React.FC = () => {
-  const { snapshot, runAction, busy } = useBowel()
+  const { snapshot } = useBowelSnapshot()
+  const { runAction, busy } = useBowelActions()
   const routes = snapshot?.routes ?? []
   const imported = snapshot?.imported
   const providersWithRouting = (snapshot?.providers ?? []).filter((p) => (p.routing?.groups || 0) > 0)
@@ -58,6 +59,7 @@ export const RoutesPage: React.FC = () => {
             <span className="muted">路由来源：</span>
             <select
               className="select"
+              aria-label="路由来源"
               value={imported ? imported.provider : ''}
               disabled={busy}
               onChange={(e) =>
@@ -147,7 +149,17 @@ export const RoutesPage: React.FC = () => {
                   <div
                     key={r.id}
                     className={active ? 'route-list-item active' : 'route-list-item'}
+                    role="button"
+                    tabIndex={0}
+                    aria-current={active ? 'true' : undefined}
                     onClick={() => {
+                      setSelectedId(r.id)
+                      setRenaming(false)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return
+                      if (e.target !== e.currentTarget) return
+                      e.preventDefault()
                       setSelectedId(r.id)
                       setRenaming(false)
                     }}
@@ -210,6 +222,7 @@ export const RoutesPage: React.FC = () => {
               <input
                 className="input"
                 style={{ flex: 1, minWidth: 0 }}
+                aria-label="新建路由组名"
                 placeholder="新建路由组名…"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
@@ -242,6 +255,7 @@ export const RoutesPage: React.FC = () => {
                     >
                       <input
                         className="input"
+                        aria-label="路由组新名称"
                         value={renameText}
                         onChange={(e) => setRenameText(e.target.value)}
                         autoFocus
@@ -347,6 +361,9 @@ export const RoutesPage: React.FC = () => {
                         type="button"
                         className={selected.locked ? 'switch on' : 'switch'}
                         disabled={busy}
+                        role="switch"
+                        aria-checked={!!selected.locked}
+                        aria-label="出口锁"
                         onClick={() =>
                           void runAction(
                             () => api.setRouteLock(selected.id, !selected.locked),

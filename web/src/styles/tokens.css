@@ -5,9 +5,9 @@
   --text-title: 22px;
   --text-section: 18px;
   --text-row: 14px;
-  --text-body: 12.5px;
-  --text-meta: 12px;
-  --text-label: 11px;
+  --text-body: 13.5px;
+  --text-meta: 12.5px;
+  --text-label: 11.5px;
 
   --lead-tight: 1.2;
   --lead-text: 1.45;
@@ -33,7 +33,7 @@
   --radius-large: 14px;
   --radius-pill: 999px;
 
-  --ctl-s: 28px;
+  --ctl-s: 32px;
   --ctl-m: 32px;
   --ctl-l: 38px;
   --ctl-chip: 26px;
@@ -58,7 +58,7 @@
   --sheet: #fdfcf9;
   --ink: #151413;
   --ink2: #3b3936;
-  --mute: #8b877e;
+  --mute: #6f6b61;
   --faint: #c2bdb2;
   --hair: #1514131c;
   --hair2: #1514130f;

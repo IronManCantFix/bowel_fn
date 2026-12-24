@@ -37,14 +37,23 @@ export interface ToastState {
   error?: boolean
 }
 
-interface BowelContextValue {
+/** What the backend says about the whole state; it changes rarely. */
+interface BowelSnapshotValue {
   snapshot: Snapshot | null
-  tick: Tick | null
   diagnostics: Diagnostics | null
   updateInfo: WebUpdateCheck | null
   setUpdateInfo: (info: WebUpdateCheck | null) => void
+}
+
+/** What flows by itself, every second; it changes all the time. */
+interface BowelTickValue {
+  tick: Tick | null
   history: TrafficPoint[]
   connected: boolean
+}
+
+/** What the reader does; it changes when they do something. */
+interface BowelActionsValue {
   authStatus: 401 | 403 | null
   authRequired: boolean
   busy: boolean
@@ -59,7 +68,11 @@ interface BowelContextValue {
   refresh: () => Promise<void>
 }
 
-const BowelContext = createContext<BowelContextValue | null>(null)
+interface BowelContextValue extends BowelSnapshotValue, BowelTickValue, BowelActionsValue {}
+
+const BowelSnapshotContext = createContext<BowelSnapshotValue | null>(null)
+const BowelTickContext = createContext<BowelTickValue | null>(null)
+const BowelActionsContext = createContext<BowelActionsValue | null>(null)
 
 function resolveTheme(appearance?: string): 'light' | 'dark' {
   if (appearance === 'dark') return 'dark'
@@ -108,15 +121,26 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const refresh = useCallback(async () => {
     try {
-      const [snap, diag] = await Promise.all([api.getSnapshot(), api.getDiagnostics()])
+      const snap = await api.getSnapshot()
       setSnapshot(snap)
-      setDiagnostics(diag)
       setAuthStatus(null)
       return true
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
         setAuthStatus(err.status)
       }
+      return false
+    }
+  }, [])
+
+  // The diagnostics are a help, not the app: they are fetched on their own,
+  // so that one that fails does not hold the snapshot back.
+  const refreshDiagnostics = useCallback(async () => {
+    try {
+      const diag = await api.getDiagnostics()
+      setDiagnostics(diag)
+      return true
+    } catch {
       return false
     }
   }, [])
@@ -128,6 +152,7 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let retryMs = 1000
     let timer: number | undefined
     let diagTimer: number | undefined
+    let loadTimer: number | undefined
 
     const connect = () => {
       if (closed) return
@@ -168,23 +193,33 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }
 
-    void refresh().then((ok) => {
-      if (closed || !ok) return
-      connect()
-      diagTimer = window.setInterval(() => {
-        if (!closed) {
-          api.getDiagnostics().then(setDiagnostics).catch(() => {})
+    // The backend may not be listening yet (the service is still starting),
+    // so the first load is retried with a growing wait until it answers.
+    const load = (attempt: number) => {
+      void refresh().then((ok) => {
+        if (closed) return
+        if (!ok) {
+          const wait = Math.min(1000 * 2 ** attempt, 15000)
+          loadTimer = window.setTimeout(() => load(attempt + 1), wait)
+          return
         }
-      }, 15000)
-    })
+        connect()
+        void refreshDiagnostics()
+        diagTimer = window.setInterval(() => {
+          if (!closed) void refreshDiagnostics()
+        }, 15000)
+      })
+    }
+    load(0)
 
     return () => {
       closed = true
       window.clearTimeout(timer)
+      window.clearTimeout(loadTimer)
       window.clearInterval(diagTimer)
       ws?.close()
     }
-  }, [refresh, authNonce])
+  }, [refresh, refreshDiagnostics, authNonce])
 
   // Silent throttled update check once connected so the Titlebar can show an update badge.
   useEffect(() => {
@@ -213,9 +248,9 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const prev = getStoredToken()
       setStoredToken(token.trim())
       try {
-        const [snap, diag] = await Promise.all([api.getSnapshot(), api.getDiagnostics()])
+        const snap = await api.getSnapshot()
         setSnapshot(snap)
-        setDiagnostics(diag)
+        void refreshDiagnostics()
         setAuthStatus(null)
         setAuthNonce((n) => n + 1)
         notify('验证成功')
@@ -224,7 +259,7 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         notify(err instanceof Error ? err.message : '验证失败', true)
       }
     },
-    [notify],
+    [notify, refreshDiagnostics],
   )
 
   const runAction = useCallback(
@@ -257,35 +292,94 @@ export const BowelProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     api.updateSettings({ appearance: next }).then(setSnapshot).catch(() => {})
   }, [theme])
 
-  const value: BowelContextValue = {
-    snapshot,
-    tick,
-    diagnostics,
-    updateInfo,
-    setUpdateInfo,
-    history,
-    connected,
-    authStatus,
-    authRequired: authStatus !== null,
-    busy,
-    tab,
-    setTab,
-    theme,
-    toggleTheme,
-    toast,
-    notify,
-    submitToken,
-    runAction,
-    refresh: async () => {
-      await refresh()
-    },
-  }
+  const refreshBoth = useCallback(async () => {
+    await Promise.all([refresh(), refreshDiagnostics()])
+  }, [refresh, refreshDiagnostics])
 
-  return <BowelContext.Provider value={value}>{children}</BowelContext.Provider>
+  // The three parts are kept apart, so that a reader of the snapshot does not
+  // wake up again for every tick that goes by.
+  const snapshotValue = useMemo<BowelSnapshotValue>(
+    () => ({
+      snapshot,
+      diagnostics,
+      updateInfo,
+      setUpdateInfo,
+    }),
+    [snapshot, diagnostics, updateInfo, setUpdateInfo],
+  )
+
+  const tickValue = useMemo<BowelTickValue>(
+    () => ({
+      tick,
+      history,
+      connected,
+    }),
+    [tick, history, connected],
+  )
+
+  const actionsValue = useMemo<BowelActionsValue>(
+    () => ({
+      authStatus,
+      authRequired: authStatus !== null,
+      busy,
+      tab,
+      setTab,
+      theme,
+      toggleTheme,
+      toast,
+      notify,
+      submitToken,
+      runAction,
+      refresh: refreshBoth,
+    }),
+    [
+      authStatus,
+      busy,
+      tab,
+      theme,
+      toggleTheme,
+      toast,
+      notify,
+      submitToken,
+      runAction,
+      refreshBoth,
+    ],
+  )
+
+  return (
+    <BowelSnapshotContext.Provider value={snapshotValue}>
+      <BowelTickContext.Provider value={tickValue}>
+        <BowelActionsContext.Provider value={actionsValue}>{children}</BowelActionsContext.Provider>
+      </BowelTickContext.Provider>
+    </BowelSnapshotContext.Provider>
+  )
 }
 
+/** The whole state, for the few places that need it all. */
 export function useBowel(): BowelContextValue {
-  const ctx = useContext(BowelContext)
-  if (!ctx) throw new Error('useBowel must be used inside BowelProvider')
+  const snapshot = useBowelSnapshot()
+  const tick = useBowelTick()
+  const actions = useBowelActions()
+  return { ...snapshot, ...tick, ...actions }
+}
+
+/** The state of the whole application, as the backend last reported it. */
+export function useBowelSnapshot(): BowelSnapshotValue {
+  const ctx = useContext(BowelSnapshotContext)
+  if (!ctx) throw new Error('useBowelSnapshot must be used inside BowelProvider')
+  return ctx
+}
+
+/** What flows by itself: the traffic now, and whether the stream is up. */
+export function useBowelTick(): BowelTickValue {
+  const ctx = useContext(BowelTickContext)
+  if (!ctx) throw new Error('useBowelTick must be used inside BowelProvider')
+  return ctx
+}
+
+/** What the reader does. */
+export function useBowelActions(): BowelActionsValue {
+  const ctx = useContext(BowelActionsContext)
+  if (!ctx) throw new Error('useBowelActions must be used inside BowelProvider')
   return ctx
 }

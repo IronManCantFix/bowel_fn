@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { IssueModal } from './components/IssueModal'
+import { Modal } from './components/Modal'
 import { Titlebar } from './components/Titlebar'
 import { Toast } from './components/Toast'
 import { ActivityPage } from './pages/ActivityPage'
@@ -15,15 +16,15 @@ import {
   saveHideIssueBanner,
   shouldShowIssueBanner,
 } from './state/issueBanner'
-import { BowelProvider, useBowel } from './state/store'
+import { BowelProvider, useBowelActions, useBowelSnapshot } from './state/store'
 
 const TokenGate: React.FC = () => {
-  const { authStatus, submitToken } = useBowel()
+  const { authStatus, submitToken } = useBowelActions()
   const [val, setVal] = useState('')
   if (!authStatus) return null
   return (
-    <div className="backdrop">
-      <div className="modal" style={{ maxWidth: 420 }}>
+    <Modal open onClose={() => undefined} title={authStatus === 403 ? '仅限局域网访问' : '访问验证'} width="min(420px, 100%)">
+      <div>
         <div className="modal-head">
           <h3 className="modal-title">{authStatus === 403 ? '仅限局域网访问' : '访问验证'}</h3>
         </div>
@@ -48,6 +49,7 @@ const TokenGate: React.FC = () => {
                 className="input"
                 style={{ flex: 1 }}
                 type="password"
+                aria-label="访问 Token"
                 placeholder="输入访问 Token"
                 value={val}
                 onChange={(e) => setVal(e.target.value)}
@@ -59,12 +61,13 @@ const TokenGate: React.FC = () => {
           </>
         )}
       </div>
-    </div>
+    </Modal>
   )
 }
 
 const Shell: React.FC = () => {
-  const { snapshot, tab, setTab } = useBowel()
+  const { snapshot } = useBowelSnapshot()
+  const { tab, setTab } = useBowelActions()
   const [issuesOpen, setIssuesOpen] = useState(false)
   const [dismissedIssues, setDismissedIssues] = useState<string[]>(() => loadDismissedIssues())
   const [hideBanner, setHideBanner] = useState<boolean>(() => loadHideIssueBanner())

@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import { copyText } from '../state/clipboard'
-import { useBowel } from '../state/store'
+import { useBowelActions, useBowelSnapshot } from '../state/store'
 import type { ExtraPort, MCPInfo } from '../types/bowel'
 import { buildMcpConnectInfo, matchesSettingsQuery, SETTINGS_SECTIONS } from './settingsHelpers'
 
 const MIRROR_STORAGE_KEY = 'bowel_update_mirror'
 
 export const SettingsPage: React.FC = () => {
-  const { snapshot, diagnostics, updateInfo, setUpdateInfo, runAction, busy, notify, refresh } = useBowel()
+  const { snapshot, diagnostics, updateInfo, setUpdateInfo } = useBowelSnapshot()
+  const { runAction, busy, notify, refresh } = useBowelActions()
   const st = snapshot?.settings
   const routes = snapshot?.routes ?? []
   const gw = snapshot?.takeover?.gateway
@@ -207,6 +208,7 @@ export const SettingsPage: React.FC = () => {
         <input
           className="input"
           style={{ flex: 1 }}
+          aria-label="搜索设置项"
           placeholder="搜索设置项（端口、53、DHCP、extraPorts、MCP、备份、深色…）"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -231,6 +233,9 @@ export const SettingsPage: React.FC = () => {
                 type="button"
                 className={st?.allowLan ? 'switch on' : 'switch'}
                 disabled={busy}
+                role="switch"
+                aria-checked={!!st?.allowLan}
+                aria-label="允许局域网连接"
                 onClick={() => void runAction(() => api.setLan(!st?.allowLan), '已更新局域网代理')}
               />
             </div>
@@ -260,11 +265,17 @@ export const SettingsPage: React.FC = () => {
               <input
                 className="input num"
                 style={{ width: 110 }}
+                aria-label="额外端口号"
                 placeholder="端口如 7901"
                 value={epPort}
                 onChange={(e) => setEpPort(e.target.value)}
               />
-              <select className="select" value={epRoute} onChange={(e) => setEpRoute(e.target.value)}>
+            <select
+              className="select"
+              aria-label="额外端口的路由组"
+              value={epRoute}
+              onChange={(e) => setEpRoute(e.target.value)}
+            >
                 {routes.map((r) => (
                   <option key={r.id} value={r.id}>
                     → {r.name}
@@ -308,6 +319,7 @@ export const SettingsPage: React.FC = () => {
                 <select
                   className="select"
                   style={{ height: 24, marginLeft: 6, fontSize: 12 }}
+                  aria-label="TUN 协议栈"
                   value={tunStack}
                   disabled={busy}
                   onChange={(e) => {
@@ -325,6 +337,9 @@ export const SettingsPage: React.FC = () => {
               type="button"
               className={st?.tun ? 'switch on' : 'switch'}
               disabled={busy}
+              role="switch"
+              aria-checked={!!st?.tun}
+              aria-label="TUN 透明代理"
               onClick={() => void runAction(() => api.setTun(!st?.tun), st?.tun ? '已关闭 TUN' : '已开启 TUN')}
             />
           </div>
@@ -340,6 +355,9 @@ export const SettingsPage: React.FC = () => {
               type="button"
               className={st?.gateway ? 'switch on' : 'switch'}
               disabled={busy}
+              role="switch"
+              aria-checked={!!st?.gateway}
+              aria-label="旁路由网关模式"
               onClick={() => void runAction(() => api.setGateway(!st?.gateway), st?.gateway ? '已关闭旁路由网关' : '已开启旁路由网关')}
             />
           </div>
@@ -399,6 +417,9 @@ export const SettingsPage: React.FC = () => {
                 type="button"
                 className={st?.gatewayAuto ? 'switch on' : 'switch'}
                 disabled={busy || !gw?.auto?.supported}
+                role="switch"
+                aria-checked={!!st?.gatewayAuto}
+                aria-label="DHCP 自动下发网关"
                 onClick={() =>
                   void runAction(() => api.setGatewayAuto(!st?.gatewayAuto), st?.gatewayAuto ? '已关闭 DHCP' : '已开启 DHCP')
                 }
@@ -512,6 +533,7 @@ export const SettingsPage: React.FC = () => {
               <span style={{ fontSize: 13 }}>后端提示语言</span>
               <select
                 className="select"
+                aria-label="后端提示语言"
                 value={st?.language || 'zh'}
                 disabled={busy}
                 onChange={(e) => void runAction(() => api.updateSettings({ language: e.target.value }), '语言设置已保存')}
@@ -533,7 +555,7 @@ export const SettingsPage: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span
                 className={
-                  mcpInfo?.http?.on ? 'badge good' : mcpInfo?.http?.error ? 'badge signal' : 'badge'
+                  mcpInfo?.http?.on ? 'badge good' : mcpInfo?.http?.error ? 'badge error' : 'badge'
                 }
               >
                 {mcpInfo?.http?.on ? '运行中' : mcpInfo?.http?.error ? '启动失败' : '未开启'}
@@ -584,6 +606,7 @@ export const SettingsPage: React.FC = () => {
                 <input
                   className="input mono"
                   style={{ flex: 1 }}
+                  aria-label="MCP 监听地址"
                   placeholder=":7900"
                   value={mcpListen}
                   disabled={mcpBusy || Boolean(mcpInfo?.config?.envManaged)}
@@ -636,7 +659,7 @@ export const SettingsPage: React.FC = () => {
                 gap: 10,
                 padding: '12px 14px',
                 borderRadius: 6,
-                background: 'var(--bg2)',
+                background: 'var(--paper2)',
                 border: '1px solid var(--hair2)',
               }}
             >
@@ -645,7 +668,13 @@ export const SettingsPage: React.FC = () => {
                   远程接入地址（Streamable HTTP）
                 </span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <input className="input mono" style={{ flex: 1 }} readOnly value={mcpConnect.url} />
+                  <input
+                    className="input mono"
+                    style={{ flex: 1 }}
+                    aria-label="远程接入地址"
+                    readOnly
+                    value={mcpConnect.url}
+                  />
                   <button
                     type="button"
                     className="btn sm"
@@ -669,6 +698,7 @@ export const SettingsPage: React.FC = () => {
                     <input
                       className="input mono"
                       style={{ flex: '1 1 200px' }}
+                      aria-label="MCP Bearer Token"
                       readOnly
                       type={showToken ? 'text' : 'password'}
                       value={mcpInfo.token}
@@ -707,7 +737,13 @@ export const SettingsPage: React.FC = () => {
                     Claude Code 一键接入命令
                   </span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <input className="input mono" style={{ flex: 1 }} readOnly value={mcpConnect.claudeCmd} />
+                    <input
+                      className="input mono"
+                      style={{ flex: 1 }}
+                      aria-label="Claude Code 接入命令"
+                      readOnly
+                      value={mcpConnect.claudeCmd}
+                    />
                     <button
                       type="button"
                       className="btn sm"
@@ -777,6 +813,7 @@ export const SettingsPage: React.FC = () => {
             <input
               className="input"
               type="password"
+              aria-label="导出密码"
               placeholder="导出密码（可选）"
               value={exportPass}
               onChange={(e) => setExportPass(e.target.value)}
@@ -810,17 +847,20 @@ export const SettingsPage: React.FC = () => {
             <input
               type="file"
               accept=".bowel"
+              aria-label="选择备份文件"
               onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
             />
             <input
               className="input"
               type="password"
+              aria-label="解密密码"
               placeholder="解密密码（如设置了）"
               value={importPass}
               onChange={(e) => setImportPass(e.target.value)}
             />
             <select
               className="select"
+              aria-label="导入模式"
               value={importMode}
               onChange={(e) => setImportMode(e.target.value as 'replace' | 'merge')}
             >
@@ -867,6 +907,7 @@ export const SettingsPage: React.FC = () => {
             <span>GitHub 下载加速镜像前缀（可选，未开代理直连较慢时填写，如 https://gh-proxy.com/）</span>
             <input
               className="input mono"
+              aria-label="下载加速镜像前缀"
               placeholder="留空则优先走代理、失败自动直连 GitHub"
               value={updateMirror}
               onChange={(e) => {
