@@ -426,7 +426,7 @@ export const ActivityPage: React.FC = () => {
 
           {devices.length === 0 ? (
             <div className="muted" style={{ padding: '24px 0', textAlign: 'center', fontSize: 13 }}>
-              当前未检测到局域网设备。请先在「今日」或「设置」中开启旁路由网关模式，并将终端网关与 DNS 指向本机。
+              当前未检测到局域网设备。请先在「总控」或「设置」中开启旁路由网关模式，并将终端网关与 DNS 指向本机。
             </div>
           ) : (
             <div className="table-wrap">

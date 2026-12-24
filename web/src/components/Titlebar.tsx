@@ -3,7 +3,7 @@ import { useBowel } from '../state/store'
 import type { PageTab, State } from '../types/bowel'
 
 const TABS: { id: PageTab; label: string }[] = [
-  { id: 'home', label: '今日' },
+  { id: 'home', label: '总控' },
   { id: 'routes', label: '路由' },
   { id: 'activity', label: '活动' },
   { id: 'providers', label: '订阅' },
