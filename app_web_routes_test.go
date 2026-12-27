@@ -71,7 +71,11 @@ func TestWebRoutesCRUDAndRules(t *testing.T) {
 	// Update policy with downloadEvery (download speed selection).
 	rec = doWebJSON(t, h, http.MethodPost, "/api/routes/policy", map[string]any{
 		"route":  created.ID,
-		"policy": routes.Policy{Mode: routes.ModeAuto, Regions: []string{"JP"}, DownloadEvery: 6},
+		"policy": routes.Policy{
+			Mode: routes.ModeAuto, Regions: []string{"JP"}, DownloadEvery: 6,
+			Providers: []string{"p1"}, ExceptProviders: true,
+			Nodes: []string{"NAS-JP-01", "NAS-US-01"}, ExceptNodes: true,
+		},
 	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("update policy: %d %s", rec.Code, rec.Body.String())
@@ -79,8 +83,31 @@ func TestWebRoutesCRUDAndRules(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(snap.Routes, func(r RouteView) bool { return r.ID == created.ID && r.Policy.DownloadEvery == 6 }) {
-		t.Fatalf("expected DownloadEvery=6 persisted on route")
+	if !slices.ContainsFunc(snap.Routes, func(r RouteView) bool {
+		return r.ID == created.ID &&
+			r.Policy.DownloadEvery == 6 &&
+			slices.Equal(r.Policy.Providers, []string{"p1"}) && r.Policy.ExceptProviders &&
+			slices.Equal(r.Policy.Nodes, []string{"NAS-JP-01", "NAS-US-01"}) && r.Policy.ExceptNodes
+	}) {
+		t.Fatalf("expected downloadEvery and the picked/excluded nodes persisted on route")
+	}
+
+	// Switching to an ordered backup list keeps the order.
+	rec = doWebJSON(t, h, http.MethodPost, "/api/routes/policy", map[string]any{
+		"route":  created.ID,
+		"policy": routes.Policy{Mode: routes.ModeOrder, Order: []string{"NAS-JP-01", "NAS-US-01"}},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update policy to order: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(snap.Routes, func(r RouteView) bool {
+		return r.ID == created.ID && r.Policy.Mode == routes.ModeOrder &&
+			slices.Equal(r.Policy.Order, []string{"NAS-JP-01", "NAS-US-01"})
+	}) {
+		t.Fatalf("expected order selection persisted on route")
 	}
 
 	// Reorder route group.

@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { buildMcpConnectInfo, matchesSettingsQuery, SETTINGS_SECTIONS } from './settingsHelpers'
+import {
+  buildMcpConnectInfo,
+  ipv6Choice,
+  matchesSettingsQuery,
+  parseListInput,
+  SETTINGS_SECTIONS,
+} from './settingsHelpers'
 
 describe('settingsHelpers', () => {
   it('matches Chinese and English keywords across sections', () => {
@@ -12,6 +18,23 @@ describe('settingsHelpers', () => {
     expect(matchesSettingsQuery(SETTINGS_SECTIONS.update, '更新')).toBe(true)
     expect(matchesSettingsQuery(SETTINGS_SECTIONS.update, 'release')).toBe(true)
     expect(matchesSettingsQuery(SETTINGS_SECTIONS.appearance, '53')).toBe(false)
+    expect(matchesSettingsQuery(SETTINGS_SECTIONS.core, '自动测速间隔')).toBe(true)
+    expect(matchesSettingsQuery(SETTINGS_SECTIONS.core, '切换容差')).toBe(true)
+    expect(matchesSettingsQuery(SETTINGS_SECTIONS.dns, 'nameservers')).toBe(true)
+    expect(matchesSettingsQuery(SETTINGS_SECTIONS.sniffer, 'sniff')).toBe(true)
+    expect(matchesSettingsQuery(SETTINGS_SECTIONS.geo, 'mmdb')).toBe(true)
+    expect(matchesSettingsQuery(SETTINGS_SECTIONS.controller, 'external')).toBe(false)
+  })
+
+  it('parses list entries and the IPv6 field, including older boolean values', () => {
+    expect(parseListInput('a\nb, c，d;e')).toEqual(['a', 'b', 'c', 'd', 'e'])
+    expect(parseListInput('  ')).toEqual([])
+    expect(ipv6Choice(false)).toBe('off')
+    expect(ipv6Choice('off')).toBe('off')
+    expect(ipv6Choice(true)).toBe('on')
+    expect(ipv6Choice('on')).toBe('on')
+    expect(ipv6Choice('auto')).toBe('auto')
+    expect(ipv6Choice(undefined)).toBe('auto')
   })
 
   it('builds LAN-ready MCP HTTP endpoint URL and client snippets', () => {

@@ -724,6 +724,11 @@ table.data-table tr:hover td {
   background: var(--paper2);
 }
 
+.node-row.picked {
+  border-color: var(--ink);
+  background: var(--paper2);
+}
+
 .delay-tag {
   font-size: 12px;
   font-weight: 600;

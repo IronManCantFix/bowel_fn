@@ -4,6 +4,14 @@ import { copyText } from '../state/clipboard'
 import { useBowelActions, useBowelSnapshot } from '../state/store'
 import type { ExtraPort, MCPInfo } from '../types/bowel'
 import { buildMcpConnectInfo, matchesSettingsQuery, SETTINGS_SECTIONS } from './settingsHelpers'
+import {
+  ControllerSettings,
+  DnsSettings,
+  GeoDataSettings,
+  KernelSettings,
+  SnifferSettings,
+  TunAdvancedSettings,
+} from './AdvancedSettings'
 
 const MIRROR_STORAGE_KEY = 'bowel_update_mirror'
 
@@ -16,11 +24,11 @@ export const SettingsPage: React.FC = () => {
 
   const [query, setQuery] = useState('')
   const [mixedPort, setMixedPort] = useState(String(st?.mixedPort ?? 7899))
+  const [httpPort, setHttpPort] = useState(String(st?.httpPort ?? 0))
+  const [socksPort, setSocksPort] = useState(String(st?.socksPort ?? 0))
+  const [authentication, setAuthentication] = useState((st?.authentication ?? []).join('\n'))
   const [lanIPs, setLanIPs] = useState((st?.lanAllowedIps ?? []).join('\n'))
   const [bypass, setBypass] = useState((st?.bypass ?? []).join('\n'))
-  const [testUrl, setTestUrl] = useState(st?.testUrl ?? '')
-  const [logLevel, setLogLevel] = useState(st?.logLevel ?? 'warning')
-  const [findProcess, setFindProcess] = useState(st?.findProcess ?? 'off')
   const [tunStack, setTunStack] = useState(st?.tunStack ?? 'system')
 
   const [epPort, setEpPort] = useState('')
@@ -50,17 +58,26 @@ export const SettingsPage: React.FC = () => {
 
   const lanIPsKey = (st?.lanAllowedIps ?? []).join('\n')
   const bypassKey = (st?.bypass ?? []).join('\n')
+  const authKey = (st?.authentication ?? []).join('\n')
 
   useEffect(() => {
     if (!st) return
     setMixedPort(String(st.mixedPort))
+    setHttpPort(String(st.httpPort ?? 0))
+    setSocksPort(String(st.socksPort ?? 0))
+    setAuthentication(authKey)
     setLanIPs(lanIPsKey)
     setBypass(bypassKey)
-    setTestUrl(st.testUrl || '')
-    setLogLevel(st.logLevel || 'warning')
-    setFindProcess(st.findProcess || 'off')
     setTunStack(st.tunStack || 'system')
-  }, [st?.mixedPort, lanIPsKey, bypassKey, st?.testUrl, st?.logLevel, st?.findProcess, st?.tunStack])
+  }, [
+    st?.mixedPort,
+    st?.httpPort,
+    st?.socksPort,
+    authKey,
+    lanIPsKey,
+    bypassKey,
+    st?.tunStack,
+  ])
 
   useEffect(() => {
     api
@@ -86,8 +103,20 @@ export const SettingsPage: React.FC = () => {
       .split(/[\n,]+/)
       .map((s) => s.trim())
       .filter(Boolean)
+    const auth = authentication
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
     void runAction(
-      () => api.updateSettings({ mixedPort: port, lanAllowedIps: ips, bypass: bp }),
+      () =>
+        api.updateSettings({
+          mixedPort: port,
+          httpPort: Number(httpPort),
+          socksPort: Number(socksPort),
+          authentication: auth,
+          lanAllowedIps: ips,
+          bypass: bp,
+        }),
       '代理与端口设置已保存',
     )
   }
@@ -209,7 +238,7 @@ export const SettingsPage: React.FC = () => {
           className="input"
           style={{ flex: 1 }}
           aria-label="搜索设置项"
-          placeholder="搜索设置项（端口、53、DHCP、extraPorts、MCP、备份、深色…）"
+          placeholder="搜索设置项（端口、53、DHCP、内核、测速、DNS、嗅探、MCP、备份、深色…）"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -227,6 +256,14 @@ export const SettingsPage: React.FC = () => {
               <span>混合代理端口（MixedPort）</span>
               <input className="input num" value={mixedPort} onChange={(e) => setMixedPort(e.target.value)} />
             </label>
+            <label style={{ display: 'grid', gap: 6, fontSize: 12.5 }}>
+              <span>HTTP 端口（0 关闭）</span>
+              <input className="input num" value={httpPort} onChange={(e) => setHttpPort(e.target.value)} />
+            </label>
+            <label style={{ display: 'grid', gap: 6, fontSize: 12.5 }}>
+              <span>SOCKS 端口（0 关闭）</span>
+              <input className="input num" value={socksPort} onChange={(e) => setSocksPort(e.target.value)} />
+            </label>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: 18 }}>
               <span style={{ fontSize: 13 }}>允许局域网连接（AllowLan）</span>
               <button
@@ -242,6 +279,19 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+            <label style={{ display: 'grid', gap: 6, fontSize: 12.5 }}>
+              <span>入站认证（用户名:密码，每行一条）</span>
+              <textarea
+                className="textarea mono"
+                rows={4}
+                placeholder="user:password"
+                value={authentication}
+                onChange={(e) => setAuthentication(e.target.value)}
+              />
+              <span className="muted" style={{ fontSize: 11.5 }}>
+                局域网设备要先登录；本机连接不用认证。
+              </span>
+            </label>
             <label style={{ display: 'grid', gap: 6, fontSize: 12.5 }}>
               <span>局域网允许网段（CIDR，每行一条）</span>
               <textarea className="textarea mono" rows={4} value={lanIPs} onChange={(e) => setLanIPs(e.target.value)} />
@@ -441,65 +491,19 @@ export const SettingsPage: React.FC = () => {
         </section>
       )}
 
-      {/* 3. Core & DNS */}
-      {show('core') && (
-        <section className="card" style={{ display: 'grid', gap: 12 }}>
-          <div className="kicker">内核参数与维护</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-            <label style={{ display: 'grid', gap: 6, fontSize: 12.5 }}>
-              <span>日志级别</span>
-              <select className="select" value={logLevel} onChange={(e) => setLogLevel(e.target.value)}>
-                <option value="debug">debug</option>
-                <option value="info">info</option>
-                <option value="warning">warning</option>
-                <option value="error">error</option>
-                <option value="silent">silent</option>
-              </select>
-            </label>
-            <label style={{ display: 'grid', gap: 6, fontSize: 12.5 }}>
-              <span>本机进程识别（findProcess）</span>
-              <select className="select" value={findProcess} onChange={(e) => setFindProcess(e.target.value)}>
-                <option value="off">关闭（省资源，不查进程）</option>
-                <option value="strict">严格匹配（推荐，仅识别 NAS 本机进程）</option>
-                <option value="always">始终查找（always）</option>
-              </select>
-            </label>
-            <label style={{ display: 'grid', gap: 6, fontSize: 12.5 }}>
-              <span>默认测速地址（TestURL）</span>
-              <input className="input mono" value={testUrl} onChange={(e) => setTestUrl(e.target.value)} />
-            </label>
-          </div>
-          <div className="muted" style={{ fontSize: 12 }}>
-            提示：开启本机进程识别后，「活动」页可显示 NAS 宿主机服务及容器进程名；局域网内其他设备转发来的流量受网络协议限制，仅显示来源 IP/设备名。
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            <button
-              type="button"
-              className="btn primary"
-              disabled={busy}
-              onClick={() => void runAction(() => api.updateSettings({ logLevel, findProcess, testUrl }), '内核参数已保存')}
-            >
-              保存内核设置
-            </button>
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={() => void runAction(() => api.flushDNS(), 'DNS 缓存已刷新')}
-            >
-              刷新 DNS 缓存
-            </button>
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={() => void runAction(() => api.updateGeo(), 'GeoIP / GeoSite 已更新')}
-            >
-              更新 Geo 数据
-            </button>
-          </div>
-        </section>
+      {(['tunadv', 'core', 'dns', 'sniffer', 'geo', 'controller'] as const).some((k) => show(k)) && (
+        <div className="kicker" style={{ padding: '4px 2px 0' }}>
+          高级 · 内核与网络（桌面端同款选项）
+        </div>
       )}
+      {show('tunadv') && <TunAdvancedSettings />}
+
+      {/* 3. Advanced kernel and core options, as the desktop's 设置 › 高级 */}
+      {show('core') && <KernelSettings />}
+      {show('dns') && <DnsSettings />}
+      {show('sniffer') && <SnifferSettings />}
+      {show('geo') && <GeoDataSettings />}
+      {show('controller') && <ControllerSettings />}
 
       {/* 4. Appearance (Paper Light & Dark only) */}
       {show('appearance') && (

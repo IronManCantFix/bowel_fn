@@ -8,17 +8,65 @@ export const SETTINGS_SECTIONS: Record<string, SettingsSectionMeta> = {
   proxy: {
     id: 'proxy',
     title: '代理端口与局域网白名单',
-    keywords: ['代理', '端口', 'mixedPort', 'allowLan', 'lan', 'cidr', '白名单', 'extraPorts', '额外端口', 'bypass', '绕过'],
+    keywords: [
+      '代理', '端口', 'mixedPort', 'httpPort', 'socksPort', 'authentication', '认证', 'allowLan', 'lan', 'cidr',
+      '白名单', 'extraPorts', '额外端口', 'bypass', '绕过', '入站',
+    ],
   },
   gateway: {
     id: 'gateway',
     title: 'TUN 与旁路由网关',
     keywords: ['tun', '旁路由', '网关', 'gateway', 'dns', '53', 'dhcp', 'ip转发', 'root', 'stack'],
   },
+  tunadv: {
+    id: 'tunadv',
+    title: 'TUN 高级选项',
+    keywords: [
+      'tun', '严格路由', 'strictRoute', '网卡', 'tunDevice', 'mtu', 'tunMtu', '自动选择网卡',
+      'autoDetectInterface', '接管系统 DNS', 'tunKeepSystemDns', '端点独立 NAT', 'endpointIndependentNat',
+      'blockStun', 'STUN', 'DNS 劫持', 'dnsHijack',
+    ],
+  },
   core: {
     id: 'core',
-    title: '内核与维护',
-    keywords: ['内核', 'logLevel', '日志', 'testUrl', '测速', 'geo', 'geoip', 'geosite', 'dns', '缓存', 'ipv6', '进程', 'findProcess'],
+    title: '内核与测速',
+    keywords: [
+      '内核', 'logLevel', '日志', 'testUrl', '测速', '自动测速间隔', 'urlTestInterval', '切换容差',
+      'urlTestTolerance', '健康检查间隔', 'healthInterval', 'keepalive', '保活', 'ipv6', '进程',
+      'findProcess', '指纹', 'fingerprint', '网卡', 'interface', '统一延迟', 'unifiedDelay', 'TCP 并发',
+      'tcpConcurrent', '下载测速文件', 'downloadUrl', 'User-Agent', '订阅', 'subscription', '缓存', 'geo',
+    ],
+  },
+  dns: {
+    id: 'dns',
+    title: 'DNS 高级设置',
+    keywords: [
+      'dns', 'dnsMode', 'fake-ip', 'redir-host', 'fakeIpRange', 'fakeIpRangeV6', 'fakeIpFilter',
+      'nameservers', 'defaultNameservers', 'fallback', 'proxyNameservers', 'proxyNameserverPolicy',
+      'directNameservers', 'nameserverPolicy', 'respectRules', 'hosts', 'useHosts', 'useSystemHosts',
+      'preferH3', '域名', '服务器', '缓存', '解析',
+    ],
+  },
+  sniffer: {
+    id: 'sniffer',
+    title: '嗅探设置',
+    keywords: [
+      '嗅探', 'sniff', 'sniffHttp', 'sniffTls', 'sniffQuic', 'sniffOverride', 'sniffForceDnsMapping',
+      'sniffParsePureIp', 'sniffSkip', '域名', 'SNI', 'Host', '端口',
+    ],
+  },
+  geo: {
+    id: 'geo',
+    title: 'GeoData 更新',
+    keywords: [
+      'geo', 'geoip', 'geosite', 'mmdb', 'GeoData', 'geoAutoUpdate', 'geoUpdateInterval', 'geoipUrl',
+      'geositeUrl', 'mmdbUrl', '规则库', '更新', '下载地址',
+    ],
+  },
+  controller: {
+    id: 'controller',
+    title: '外部控制',
+    keywords: ['外部控制', 'controller', 'extController', 'extSecret', 'metacubexd', 'yacd', '面板', '密钥'],
   },
   appearance: {
     id: 'appearance',
@@ -96,4 +144,23 @@ export function buildMcpConnectInfo(
     : ''
 
   return { url: displayUrl, claudeCmd, jsonConfig }
+}
+
+/**
+ * Entries typed as text: separated by commas, semicolons or lines, the
+ * empty ones left out. Mirrors settings.SplitList for the lists the
+ * advanced settings edit.
+ */
+export function parseListInput(text: string): string[] {
+  return text
+    .split(/[\s,，;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
+
+/** The backend stores IPv6 as "off", "auto" or "on"; older files use booleans. */
+export function ipv6Choice(value: unknown): 'off' | 'auto' | 'on' {
+  if (value === false || value === 'off') return 'off'
+  if (value === true || value === 'on') return 'on'
+  return 'auto'
 }

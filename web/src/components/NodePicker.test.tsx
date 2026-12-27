@@ -1,10 +1,10 @@
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { BowelProvider } from '../state/store'
 import { api } from '../api/client'
 import { NodePicker } from './NodePicker'
-import type { NodeView, RouteView } from '../types/bowel'
+import type { NodeView, RoutePolicy, RouteView } from '../types/bowel'
 
 function makeNode(overrides: Partial<NodeView> = {}): NodeView {
   return {
@@ -78,5 +78,50 @@ describe('the node picker', () => {
       </BowelProvider>,
     )
     expect(await screen.findByLabelText('搜索节点')).toBeInTheDocument()
+  })
+
+  it('ticks nodes into the automatic range while picking', async () => {
+    const policy: RoutePolicy = { mode: 'auto' }
+    const route = { ...ROUTE, policy } as RouteView
+    const edit = vi.fn((fn: (p: RoutePolicy) => void) => fn(policy))
+    render(
+      <BowelProvider>
+        <NodePicker route={route} picking onDraftChange={edit} />
+      </BowelProvider>,
+    )
+
+    const box = await screen.findByRole('checkbox', { name: /JP-1/ })
+    fireEvent.click(box)
+    expect(edit).toHaveBeenCalled()
+    expect(policy.nodes).toEqual(['JP-1'])
+  })
+
+  it('adds a clicked node to the backup order draft', async () => {
+    const policy: RoutePolicy = { mode: 'order', order: ['HK-1'] }
+    const route = { ...ROUTE, policy } as RouteView
+    const edit = vi.fn((fn: (p: RoutePolicy) => void) => fn(policy))
+    render(
+      <BowelProvider>
+        <NodePicker route={route} onDraftChange={edit} />
+      </BowelProvider>,
+    )
+
+    const jp = await screen.findByRole('button', { name: /JP-1/ })
+    fireEvent.click(jp)
+    expect(policy.order).toEqual(['HK-1', 'JP-1'])
+  })
+
+  it('moves a node in the backup order', async () => {
+    const policy: RoutePolicy = { mode: 'order', order: ['HK-1', 'JP-1'] }
+    const route = { ...ROUTE, policy } as RouteView
+    const edit = vi.fn((fn: (p: RoutePolicy) => void) => fn(policy))
+    render(
+      <BowelProvider>
+        <NodePicker route={route} onDraftChange={edit} />
+      </BowelProvider>,
+    )
+    const up = await screen.findByRole('button', { name: '上移 JP-1 日本' })
+    fireEvent.click(up)
+    expect(policy.order).toEqual(['JP-1', 'HK-1'])
   })
 })

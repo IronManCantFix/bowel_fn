@@ -13,10 +13,17 @@ export function isDownloadStrategy(policy?: RoutePolicy): boolean {
   return (policy?.mode || 'auto') === 'auto' && (policy?.downloadEvery ?? 0) > 0
 }
 
+export function policyMode(policy?: RoutePolicy): 'auto' | 'order' | 'fixed' {
+  if (policy?.mode === 'order') return 'order'
+  if (policy?.mode === 'fixed') return 'fixed'
+  return 'auto'
+}
+
 export function buildStrategyPolicy(
   strategy: 'auto' | 'order' | 'fixed' | 'download',
   prev?: RoutePolicy,
   downloadHours = 6,
+  currentNode = '',
 ): RoutePolicy {
   if (strategy === 'download') {
     return {
@@ -25,11 +32,174 @@ export function buildStrategyPolicy(
       downloadEvery: prev?.downloadEvery && prev.downloadEvery > 0 ? prev.downloadEvery : downloadHours,
     }
   }
-  return {
+  const next: RoutePolicy = {
     ...prev,
     mode: strategy,
     downloadEvery: 0,
   }
+  // A strategy that has nothing to work with yet starts from the node in
+  // use, as the desktop does: 顺序选择 begins with the current node first,
+  // 固定节点 with the node already carrying the group's traffic.
+  if (strategy === 'order' && (next.order?.length ?? 0) === 0 && currentNode) {
+    next.order = [currentNode]
+  }
+  if (strategy === 'fixed' && !next.fixed && currentNode) {
+    next.fixed = currentNode
+  }
+  return next
+}
+
+export function clonePolicy(policy: RoutePolicy): RoutePolicy {
+  return {
+    ...policy,
+    regions: policy.regions ? [...policy.regions] : undefined,
+    providers: policy.providers ? [...policy.providers] : undefined,
+    nodes: policy.nodes ? [...policy.nodes] : undefined,
+    order: policy.order ? [...policy.order] : undefined,
+  }
+}
+
+function sameSet(a?: string[], b?: string[]): boolean {
+  const x = a ?? []
+  const y = b ?? []
+  if (x.length !== y.length) return false
+  return x.every((v) => y.includes(v))
+}
+
+function sameOrder(a?: string[], b?: string[]): boolean {
+  const x = a ?? []
+  const y = b ?? []
+  return x.length === y.length && x.every((v, i) => v === y[i])
+}
+
+export function toggleInList(list: string[] | undefined, value: string): string[] {
+  const next = list ? [...list] : []
+  const at = next.indexOf(value)
+  if (at >= 0) {
+    next.splice(at, 1)
+  } else {
+    next.push(value)
+  }
+  return next
+}
+
+/**
+ * The nodes an automatic group may pick from, mirroring the backend's
+ * nodeInScope (app_routing.go): regions, then providers, then hand-picked
+ * nodes. None of the three filters means every node.
+ */
+export function nodeInScope(policy: RoutePolicy, node: NodeView): boolean {
+  const country = (node.where?.place?.country || '').toUpperCase()
+  const regions = (policy.regions ?? []).map((r) => r.toUpperCase())
+  if (regions.length > 0 && !regions.includes(country)) return false
+  const providers = policy.providers ?? []
+  if (providers.length > 0 && providers.includes(node.provider) === Boolean(policy.exceptProviders)) {
+    return false
+  }
+  const picked = policy.nodes ?? []
+  if (picked.length > 0 && picked.includes(node.name) === Boolean(policy.exceptNodes)) {
+    return false
+  }
+  return true
+}
+
+/** The automatic group's range without its hand-picked nodes. */
+export function withoutPicks(policy: RoutePolicy): RoutePolicy {
+  const next = clonePolicy(policy)
+  next.nodes = undefined
+  next.exceptNodes = false
+  return next
+}
+
+/** A draft of a group's node range and backup order, not yet applied. */
+export interface PolicyDraft {
+  base: RoutePolicy
+  cur: RoutePolicy
+}
+
+/**
+ * Applies the changes from base to cur onto saved, touching only the
+ * fields the draft changed, as the desktop's draftOnto does.
+ */
+export function draftOnto(saved: RoutePolicy, base: RoutePolicy, cur: RoutePolicy): RoutePolicy {
+  const q = clonePolicy(saved)
+  if (!sameSet(base.regions, cur.regions)) {
+    q.regions = cur.regions ? [...cur.regions] : undefined
+  }
+  if (!sameSet(base.providers, cur.providers) || Boolean(base.exceptProviders) !== Boolean(cur.exceptProviders)) {
+    q.providers = cur.providers ? [...cur.providers] : undefined
+    q.exceptProviders = cur.exceptProviders
+  }
+  if (!sameSet(base.nodes, cur.nodes) || Boolean(base.exceptNodes) !== Boolean(cur.exceptNodes)) {
+    q.nodes = cur.nodes ? [...cur.nodes] : undefined
+    q.exceptNodes = cur.exceptNodes
+  }
+  if (!sameOrder(base.order, cur.order)) {
+    q.order = cur.order ? [...cur.order] : undefined
+  }
+  return q
+}
+
+export function draftSame(a: RoutePolicy, b: RoutePolicy): boolean {
+  return (
+    (a.mode || 'auto') === (b.mode || 'auto') &&
+    sameOrder(a.order, b.order) &&
+    sameSet(a.regions, b.regions) &&
+    sameSet(a.providers, b.providers) &&
+    Boolean(a.exceptProviders) === Boolean(b.exceptProviders) &&
+    sameSet(a.nodes, b.nodes) &&
+    Boolean(a.exceptNodes) === Boolean(b.exceptNodes)
+  )
+}
+
+export function isDraftStale(saved: RoutePolicy, draft: PolicyDraft): boolean {
+  return draftSame(draftOnto(saved, draft.base, draft.cur), saved)
+}
+
+/** The group's policy as the page shows it: saved plus a draft's changes. */
+export function policyWithDraft(saved: RoutePolicy, draft?: PolicyDraft | null): RoutePolicy {
+  return draft ? draftOnto(saved, draft.base, draft.cur) : saved
+}
+
+/**
+ * Edits a group's draft from the newest saved policy, carrying over the
+ * old draft's changes. Returns null when nothing differs from saved.
+ */
+export function withDraftChange(
+  saved: RoutePolicy,
+  existing: PolicyDraft | undefined,
+  fn: (cur: RoutePolicy) => void,
+): PolicyDraft | null {
+  const base = clonePolicy(saved)
+  const cur = existing ? draftOnto(saved, existing.base, existing.cur) : clonePolicy(saved)
+  fn(cur)
+  const draft = { base, cur }
+  return isDraftStale(saved, draft) ? null : draft
+}
+
+/** Applies a draft's changed fields onto the saved policy. */
+export function applyDraftTo(saved: RoutePolicy, draft: PolicyDraft): RoutePolicy {
+  return draftOnto(saved, draft.base, draft.cur)
+}
+
+/** Moves node to to's place in a backup order, as Policy.MoveOrder does. */
+export function moveInOrder(order: string[] | undefined, node: string, to: string): string[] {
+  const list = order ? [...order] : []
+  const from = list.indexOf(node)
+  const at = list.indexOf(to)
+  if (from < 0 || at < 0 || from === at) return list
+  const [item] = list.splice(from, 1)
+  list.splice(at, 0, item)
+  return list
+}
+
+/** Moves node by places in a backup order, stopping at either end. */
+export function shiftInOrder(order: string[] | undefined, node: string, by: number): string[] {
+  const list = order ? [...order] : []
+  const from = list.indexOf(node)
+  if (from < 0) return list
+  const at = Math.min(Math.max(from + by, 0), list.length - 1)
+  return moveInOrder(list, node, list[at])
 }
 
 export interface NodeFilterOptions {

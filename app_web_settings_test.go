@@ -92,6 +92,28 @@ func TestWebSettingsValidationPreservesDisk(t *testing.T) {
 	if snap.Settings.MixedPort != p {
 		t.Fatalf("expected mixedPort=%d, got %d", p, snap.Settings.MixedPort)
 	}
+
+	// 6. Advanced kernel settings the desktop exposes are writable too.
+	rec = doWebJSON(t, h, http.MethodPost, "/api/settings", map[string]any{
+		"urlTestInterval":  120,
+		"urlTestTolerance": 45,
+		"healthInterval":   300,
+		"ipv6":             "auto",
+		"unifiedDelay":     false,
+		"sniff":            true,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("advanced core patch: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Settings.URLTestInterval != 120 || snap.Settings.URLTestTolerance != 45 ||
+		snap.Settings.HealthInterval != 300 || snap.Settings.UnifiedDelay || !snap.Settings.Sniff {
+		t.Fatalf("advanced settings not updated: interval=%d tolerance=%d health=%d unified=%v sniff=%v",
+			snap.Settings.URLTestInterval, snap.Settings.URLTestTolerance, snap.Settings.HealthInterval,
+			snap.Settings.UnifiedDelay, snap.Settings.Sniff)
+	}
 }
 
 func doBackupUpload(t *testing.T, h http.Handler, data []byte, password, mode string) *httptest.ResponseRecorder {

@@ -97,6 +97,9 @@ export interface RoutePolicy {
   order?: string[]
   regions?: string[]
   providers?: string[]
+  exceptProviders?: boolean
+  nodes?: string[]
+  exceptNodes?: boolean
   direct?: boolean
   follow?: boolean
   blockQuic?: boolean
@@ -304,16 +307,68 @@ export interface Settings {
   mixedPort: number
   httpPort?: number
   socksPort?: number
+  authentication?: string[]
   allowLan: boolean
   lanAllowedIps?: string[]
   extraPorts?: ExtraPort[]
   bypass?: string[]
   logLevel: string
   findProcess?: 'always' | 'strict' | 'off' | string
+  ipv6?: 'off' | 'auto' | 'on' | boolean
+  unifiedDelay?: boolean
+  tcpConcurrent?: boolean
+  fingerprint?: string
+  interface?: string
+  keepAliveInterval?: number
+  disableKeepAlive?: boolean
   testUrl: string
   downloadUrl?: string
+  subscriptionUserAgent?: string
+  subscriptionViaProxy?: boolean
+  urlTestInterval?: number
+  urlTestTolerance?: number
+  healthInterval?: number
+  dns?: boolean
+  dnsMode?: string
+  nameservers?: string[]
+  defaultNameservers?: string[]
+  fallback?: string[]
+  proxyNameservers?: string[]
+  proxyNameserverPolicy?: string[]
+  directNameservers?: string[]
+  nameserverPolicy?: string[]
+  fakeIpRange?: string
+  fakeIpRangeV6?: string
+  fakeIpFilter?: string[]
+  hosts?: string[]
+  respectRules?: boolean
+  useHosts?: boolean
+  useSystemHosts?: boolean
+  preferH3?: boolean
   tunStack?: string
-  ipv6?: boolean
+  strictRoute?: boolean
+  tunDevice?: string
+  tunMtu?: number
+  autoDetectInterface?: boolean
+  tunKeepSystemDns?: boolean
+  dnsHijack?: string[]
+  endpointIndependentNat?: boolean
+  blockStun?: boolean
+  sniff?: boolean
+  sniffHttp?: string[]
+  sniffTls?: string[]
+  sniffQuic?: string[]
+  sniffOverride?: boolean
+  sniffForceDnsMapping?: boolean
+  sniffParsePureIp?: boolean
+  sniffSkip?: string[]
+  geoAutoUpdate?: boolean
+  geoUpdateInterval?: number
+  geoipUrl?: string
+  geositeUrl?: string
+  mmdbUrl?: string
+  extController?: string
+  extSecret?: string
   mcpPolicy: string
   rules?: UserRule[]
   importedRouting?: string

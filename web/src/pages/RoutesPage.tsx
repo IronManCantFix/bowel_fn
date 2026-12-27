@@ -2,9 +2,17 @@ import React, { useMemo, useState } from 'react'
 import { api } from '../api/client'
 import { routeCssColor } from '../state/format'
 import { useBowelActions, useBowelSnapshot } from '../state/store'
+import type { RoutePolicy, RouteView } from '../types/bowel'
 import { NodePicker } from '../components/NodePicker'
 import { RulesPanel } from '../components/RulesPanel'
-import { buildStrategyPolicy, isDownloadStrategy } from './routesHelpers'
+import {
+  applyDraftTo,
+  buildStrategyPolicy,
+  isDownloadStrategy,
+  policyMode,
+  withDraftChange,
+  type PolicyDraft,
+} from './routesHelpers'
 
 export const RoutesPage: React.FC = () => {
   const { snapshot } = useBowelSnapshot()
@@ -18,6 +26,8 @@ export const RoutesPage: React.FC = () => {
   const [newName, setNewName] = useState('')
   const [renaming, setRenaming] = useState(false)
   const [renameText, setRenameText] = useState('')
+  const [drafts, setDrafts] = useState<Record<string, PolicyDraft>>({})
+  const [pickingId, setPickingId] = useState<string | null>(null)
 
   const selected = useMemo(
     () => routes.find((r) => r.id === selectedId) || routes[0],
@@ -26,11 +36,46 @@ export const RoutesPage: React.FC = () => {
 
   const isFixed = (id: string) => id === 'default' || id === 'direct' || id === 'reject'
 
-  const currentStrategy = (policy?: { mode?: string; downloadEvery?: number }) => {
-    if (isDownloadStrategy(policy)) return 'download'
-    if (policy?.mode === 'fixed') return 'fixed'
-    if (policy?.mode === 'order') return 'order'
-    return 'auto'
+  const currentStrategy = (policy?: RoutePolicy) => {
+    const mode = policyMode(policy)
+    return mode
+  }
+
+  const strategyWord = (route: RouteView) => {
+    if (route.direct) return route.reject ? '拒绝' : '直连'
+    const mode = policyMode(route.policy)
+    if (mode === 'order') return '顺序选择'
+    if (mode === 'fixed') return '固定节点'
+    return isDownloadStrategy(route.policy) ? '自动最快 · 下载速度' : '自动最快'
+  }
+
+  const changeDraft = (route: RouteView, fn: (cur: RoutePolicy) => void) => {
+    setDrafts((prev) => {
+      const next = { ...prev }
+      const draft = withDraftChange(route.policy ?? {}, prev[route.id], fn)
+      if (draft) next[route.id] = draft
+      else delete next[route.id]
+      return next
+    })
+  }
+
+  const removeDraft = (routeId: string) => {
+    setDrafts((prev) => {
+      if (!(routeId in prev)) return prev
+      const next = { ...prev }
+      delete next[routeId]
+      return next
+    })
+    setPickingId((prev) => (prev === routeId ? null : prev))
+  }
+
+  const applyDraft = (route: RouteView) => {
+    const draft = drafts[route.id]
+    if (!draft) return
+    const merged = applyDraftTo(route.policy ?? {}, draft)
+    void runAction(() => api.setRoutePolicy(route.id, merged), '已应用更改').then((snap) => {
+      if (snap) removeDraft(route.id)
+    })
   }
 
   return (
@@ -167,9 +212,16 @@ export const RoutesPage: React.FC = () => {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                       <span className="route-dot" style={{ background: routeCssColor(r.color, r.id) }} />
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: 13 }}>{r.name}</div>
+                        <div style={{ fontWeight: 600, fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span>{r.name}</span>
+                          {drafts[r.id] && (
+                            <span className="badge warn" title="这个路由组的节点范围或顺序有更改还没有应用">
+                              未应用
+                            </span>
+                          )}
+                        </div>
                         <div className="muted" style={{ fontSize: 11.5 }}>
-                          {r.rules} 条规则 · {r.direct ? (r.reject ? '拒绝' : '直连') : r.auto ? '自动最快' : '手动/固定'}
+                          {r.rules} 条规则 · {strategyWord(r)}
                         </div>
                       </div>
                     </div>
@@ -295,7 +347,9 @@ export const RoutesPage: React.FC = () => {
                       disabled={busy}
                       onClick={() => {
                         if (window.confirm(`确定删除路由组「${selected.name}」吗？其规则将移至默认路由。`)) {
-                          void runAction(() => api.deleteRoute(selected.id), '已删除路由组')
+                          void runAction(() => api.deleteRoute(selected.id), '已删除路由组').then((snap) => {
+                            if (snap) removeDraft(selected.id)
+                          })
                         }
                       }}
                     >
@@ -322,21 +376,33 @@ export const RoutesPage: React.FC = () => {
                     {(
                       [
                         ['auto', '自动最快'],
-                        ['order', '顺序备用'],
+                        ['order', '顺序选择'],
                         ['fixed', '固定节点'],
-                        ['download', '下载最快'],
                       ] as const
                     ).map(([st, label]) => {
                       const cur = currentStrategy(selected.policy)
+                      const blockedByDraft = Boolean(drafts[selected.id])
                       return (
                         <button
                           key={st}
                           type="button"
                           className={cur === st ? 'pill-opt on' : 'pill-opt'}
-                          disabled={busy}
+                          disabled={busy || blockedByDraft}
+                          title={
+                            blockedByDraft
+                              ? '请先应用或放弃当前路由组未应用的节点更改'
+                              : st === 'order'
+                                ? '按顺序使用节点：前面的不通就换下一个，恢复后回到第 1 位'
+                                : undefined
+                          }
                           onClick={() => {
-                            const nextPolicy = buildStrategyPolicy(st, selected.policy)
-                            void runAction(() => api.setRoutePolicy(selected.id, nextPolicy), `策略已设为${label}`)
+                            const nextPolicy = buildStrategyPolicy(st, selected.policy, 6, selected.node)
+                            void runAction(
+                              () => api.setRoutePolicy(selected.id, nextPolicy),
+                              `策略已设为${label}`,
+                            ).then((snap) => {
+                              if (snap) removeDraft(selected.id)
+                            })
                           }}
                         >
                           {label}
@@ -360,10 +426,13 @@ export const RoutesPage: React.FC = () => {
                       <button
                         type="button"
                         className={selected.locked ? 'switch on' : 'switch'}
-                        disabled={busy}
+                        disabled={busy || Boolean(drafts[selected.id])}
                         role="switch"
                         aria-checked={!!selected.locked}
                         aria-label="出口锁"
+                        title={
+                          drafts[selected.id] ? '请先应用或放弃当前路由组未应用的节点更改' : undefined
+                        }
                         onClick={() =>
                           void runAction(
                             () => api.setRouteLock(selected.id, !selected.locked),
@@ -376,6 +445,48 @@ export const RoutesPage: React.FC = () => {
                 </div>
               )}
 
+              {drafts[selected.id] && (
+                <div
+                  className="card"
+                  style={{
+                    padding: '10px 12px',
+                    background: 'var(--paper2)',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <div style={{ display: 'grid', gap: 2, minWidth: 0 }}>
+                    <strong style={{ fontSize: 13 }}>节点的更改还没有应用</strong>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      应用时会重新加载一次内核配置，所有经过代理节点的连接会断开一次，其他路由组也一样。
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      disabled={busy}
+                      title="放弃这些更改，回到正在生效的设置"
+                      onClick={() => removeDraft(selected.id)}
+                    >
+                      放弃更改
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm primary"
+                      disabled={busy}
+                      title="应用这些更改：经过代理节点的连接会断开一次"
+                      onClick={() => applyDraft(selected)}
+                    >
+                      应用更改
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {selected.direct ? (
                 <div className="muted" style={{ fontSize: 13 }}>
                   {selected.reject
@@ -383,7 +494,16 @@ export const RoutesPage: React.FC = () => {
                     : '命中该路由组的流量将不经过代理节点，直接连接目标地址（DIRECT）。'}
                 </div>
               ) : (
-                <NodePicker route={selected} />
+                <NodePicker
+                  route={selected}
+                  draft={drafts[selected.id]}
+                  onDraftChange={(fn) => changeDraft(selected, fn)}
+                  picking={pickingId === selected.id}
+                  onPickingChange={(on) =>
+                    setPickingId((prev) => (on ? selected.id : prev === selected.id ? null : prev))
+                  }
+                  selectDisabled={Boolean(drafts[selected.id])}
+                />
               )}
             </section>
           )}
