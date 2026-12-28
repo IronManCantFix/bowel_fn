@@ -1,12 +1,30 @@
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { BowelProvider } from '../state/store'
 import { api } from '../api/client'
 import { HomePage } from './HomePage'
 
+class FakeSocket {
+  static instances: FakeSocket[] = []
+  onopen: (() => void) | null = null
+  onmessage: ((e: { data: string }) => void) | null = null
+  onclose: (() => void) | null = null
+  onerror: (() => void) | null = null
+  close = vi.fn()
+  constructor(public url: string) {
+    FakeSocket.instances.push(this)
+  }
+  emit(frame: unknown) {
+    this.onmessage?.({ data: JSON.stringify(frame) })
+  }
+}
+
+const at = (hour: number, minute: number) => new Date(2026, 5, 1, hour, minute, 0).toISOString()
+
 describe('the home page switches', () => {
   beforeEach(() => {
+    FakeSocket.instances = []
     vi.spyOn(api, 'getSnapshot').mockResolvedValue({
       state: 'ok',
       core: { state: 'running', version: 'test' },
@@ -29,6 +47,7 @@ describe('the home page switches', () => {
     vi.spyOn(api, 'getDiagnostics').mockResolvedValue({} as never)
   })
   afterEach(() => {
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
 
@@ -47,5 +66,57 @@ describe('the home page switches', () => {
     expect(lan).toHaveAttribute('aria-checked', 'true')
     expect(tun).toHaveAttribute('aria-checked', 'true')
     expect(gateway).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('shows when each recent event happened', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket as unknown as typeof WebSocket)
+
+    render(
+      <BowelProvider>
+        <HomePage />
+      </BowelProvider>,
+    )
+
+    await waitFor(() => expect(FakeSocket.instances.length).toBe(1))
+    const socket = FakeSocket.instances[0]
+    await act(async () => {
+      socket.emit({
+        type: 'tick',
+        data: {
+          down: 0,
+          up: 0,
+          active: 0,
+          todayDown: 0,
+          todayUp: 0,
+          monthDown: 0,
+          failed: 0,
+          notes: [
+            {
+              time: at(12, 34),
+              kind: 'switch',
+              route: 'default',
+              from: '新加坡 01',
+              name: '东京 01',
+            },
+          ],
+          events: [
+            {
+              time: at(13, 5),
+              text: 'Arc → youtube.com',
+              route: 'default',
+              node: '东京 01',
+              failed: false,
+            },
+          ],
+        },
+      })
+    })
+
+    const noteTime = screen.getByText('12:34')
+    const eventTime = screen.getByText('13:05')
+    expect(noteTime.tagName).toBe('TIME')
+    expect(eventTime.tagName).toBe('TIME')
+    expect(noteTime).toHaveAttribute('datetime', at(12, 34))
+    expect(screen.getByText('Arc → youtube.com')).toBeInTheDocument()
   })
 })

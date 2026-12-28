@@ -665,6 +665,15 @@ table.data-table tr:hover td {
   border-bottom: 0;
 }
 
+.event-time {
+  flex: none;
+  min-width: 38px;
+  color: var(--mute);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .routes-layout {
   display: grid;
   grid-template-columns: 270px minmax(0, 1fr);

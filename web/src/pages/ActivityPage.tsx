@@ -1,17 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { formatBytes, formatRate, routeCssColor } from '../state/format'
-import { useBowelActions, useBowelSnapshot } from '../state/store'
+import { useBowelActions, useBowelSnapshot, useBowelTick } from '../state/store'
 import type { Conn, LogLine } from '../types/bowel'
+import { EventLines } from '../components/EventLines'
 import { filterConnections, foldConsecutiveLogs, formatConnOrigin } from './activityHelpers'
 
 export const ActivityPage: React.FC = () => {
   const { snapshot } = useBowelSnapshot()
+  const { tick } = useBowelTick()
   const { runAction, busy } = useBowelActions()
   const routes = snapshot?.routes ?? []
   const devices = snapshot?.devices ?? []
+  const notes = tick?.notes ?? []
+  const events = tick?.events ?? []
 
-  const [subTab, setSubTab] = useState<'conns' | 'logs' | 'devices'>('conns')
+  const [subTab, setSubTab] = useState<'conns' | 'events' | 'logs' | 'devices'>('conns')
   const [conns, setConns] = useState<Conn[]>([])
   const [connQuery, setConnQuery] = useState('')
   const [connStatus, setConnStatus] = useState('')
@@ -116,6 +120,13 @@ export const ActivityPage: React.FC = () => {
           </button>
           <button
             type="button"
+            className={subTab === 'events' ? 'pill-opt on' : 'pill-opt'}
+            onClick={() => setSubTab('events')}
+          >
+            最近事件 ({notes.length + events.length})
+          </button>
+          <button
+            type="button"
             className={subTab === 'logs' ? 'pill-opt on' : 'pill-opt'}
             onClick={() => setSubTab('logs')}
           >
@@ -130,7 +141,7 @@ export const ActivityPage: React.FC = () => {
           </button>
         </div>
 
-        {subTab !== 'devices' && (
+        {(subTab === 'conns' || subTab === 'logs') && (
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="btn sm" onClick={() => setPaused((p) => !p)}>
               {paused ? '继续刷新' : '暂停刷新'}
@@ -383,9 +394,54 @@ export const ActivityPage: React.FC = () => {
         </section>
       )}
 
+      {/* Recent Events Tab */}
+      {subTab === 'events' && (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <div className="kicker">最近事件</div>
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+                节点切换、订阅更新、模式与接管变化，以及最近的连接事件
+              </div>
+            </div>
+          </div>
+
+          {notes.length === 0 && events.length === 0 ? (
+            <div className="muted" style={{ padding: '24px 0', textAlign: 'center', fontSize: 13 }}>
+              暂无最近事件。
+            </div>
+          ) : (
+            <EventLines notes={notes} events={events} routes={routes} />
+          )}
+        </section>
+      )}
+
       {/* Logs Tab */}
       {subTab === 'logs' && (
         <section className="card">
+          <div
+            className="muted"
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              padding: '8px 12px',
+              marginBottom: 14,
+              borderRadius: 'var(--r-sm)',
+              background: 'var(--paper2)',
+              border: '1px solid var(--hair2)',
+              fontSize: 12,
+            }}
+          >
+            <span>
+              内核日志只包含 mihomo 内核输出，不包含切换节点、更新订阅等插件事件。
+            </span>
+            <button type="button" className="btn sm" onClick={() => setSubTab('events')}>
+              查看最近事件
+            </button>
+          </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
             <input
               className="input"

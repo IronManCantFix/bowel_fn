@@ -72,6 +72,14 @@ export function delayTone(delay: number, tested: boolean): 'good' | 'warn' | 'er
   return 'error'
 }
 
+/** The local clock time of a server timestamp, as the native app shows it. */
+export function formatEventTime(iso?: string): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
 export function isNoteBad(n: NoteItem): boolean {
   return n.kind === 'fail' || Boolean(n.bad)
 }

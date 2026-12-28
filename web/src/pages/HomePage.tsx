@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react'
 import { api } from '../api/client'
 import { copyText } from '../state/clipboard'
-import { delayTone, formatNoteText, formatRate, isNoteBad, routeCssColor } from '../state/format'
+import { delayTone, formatRate, routeCssColor } from '../state/format'
 import { useBowelActions, useBowelSnapshot, useBowelTick } from '../state/store'
 import type { RouteView } from '../types/bowel'
+import { EventLines } from '../components/EventLines'
 import { FlagIcon } from '../components/FlagIcon'
 import { Modal } from '../components/Modal'
 import { NodePicker } from '../components/NodePicker'
@@ -315,21 +316,7 @@ export const HomePage: React.FC = () => {
             暂无近期事件。流量经过 Bowel 后将在此实时呈现。
           </div>
         ) : (
-          <div style={{ display: 'grid', gap: 6 }}>
-            {notes.slice(0, 8).map((n, i) => (
-              <div key={`n-${i}`} className="event-line">
-                <span className={isNoteBad(n) ? 'badge error' : 'badge'}>{n.kind || '事件'}</span>
-                <span>{formatNoteText(n, (id) => routes.find((r) => r.id === id)?.name || id)}</span>
-              </div>
-            ))}
-            {events.slice(0, 8).map((ev, i) => (
-              <div key={`e-${i}`} className="event-line">
-                <span className={ev.failed ? 'badge error' : 'badge good'}>{ev.failed ? '失败' : ev.route || '连接'}</span>
-                <span className="mono" style={{ fontSize: 12 }}>{ev.text}</span>
-                {ev.node && <span className="muted" style={{ marginLeft: 'auto', fontSize: 12 }}>{ev.node}</span>}
-              </div>
-            ))}
-          </div>
+          <EventLines notes={notes} events={events} routes={routes} noteLimit={8} eventLimit={8} />
         )}
       </section>
 
